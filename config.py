@@ -1,9 +1,17 @@
 import os
 import secrets
+import tempfile
 from datetime import timedelta
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = BASE_DIR
+VERCEL_DEPLOYMENT = os.environ.get("VERCEL") == "1"
+PUBLIC_DEMO_MODE = VERCEL_DEPLOYMENT
+PUBLIC_DEMO_USERNAME = "demo"
+PUBLIC_DEMO_PASSWORD = "view-only-demo"
+DATA_DIR = (
+    os.path.join(tempfile.gettempdir(), "bharat-document-vault-public-demo")
+    if VERCEL_DEPLOYMENT else BASE_DIR
+)
 DATABASE = os.path.join(DATA_DIR, "database", "vault.db")
 UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
 CATEGORIES = ["Identity", "Education", "Address", "Other"]
@@ -12,6 +20,16 @@ MAX_FILE_BYTES = 10 * 1024 * 1024  # 10 MB per file
 
 
 def secret_key():
+    key = os.environ.get("SECRET_KEY")
+    if key is not None:
+        return key
+
+    if VERCEL_DEPLOYMENT:
+        key = os.environ.get("BDV_SECRET_KEY", "")
+        if len(key) < 32:
+            raise RuntimeError("Set BDV_SECRET_KEY to a random value of at least 32 characters.")
+        return key
+
     path = os.path.join(DATA_DIR, "database", "secret.key")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     if not os.path.exists(path):
@@ -26,4 +44,4 @@ class Config:
     PERMANENT_SESSION_LIFETIME = timedelta(days=14)
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
-    SESSION_COOKIE_SECURE = False
+    SESSION_COOKIE_SECURE = VERCEL_DEPLOYMENT
