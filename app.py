@@ -71,16 +71,9 @@ def record_activity(user_id, event_type):
 def init_db():
     os.makedirs(os.path.dirname(config.DATABASE), exist_ok=True)
     os.makedirs(config.UPLOAD_DIR, exist_ok=True)
-    new_database = not os.path.exists(config.DATABASE)
     conn = sqlite3.connect(config.DATABASE)
     conn.executescript(SCHEMA)
     conn.execute("DROP TABLE IF EXISTS otp_rate_limits")
-    if new_database and not conn.execute("SELECT 1 FROM users").fetchone():
-        conn.execute(
-            "INSERT INTO users(username,password_hash,full_name,email,mobile,dob,gender,address)"
-            " VALUES(?,?,?,?,?,?,?,?)",
-            ("demo", generate_password_hash("demo123"), "Demo User", "demo@example.com",
-             "9000000000", "2000-01-01", "Male", "1 Sample Street, Demo City"))
     conn.commit()
     conn.close()
 

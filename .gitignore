@@ -5,3 +5,8 @@ __pycache__/
 instance/
 *.db
 .DS_Store
+
+database/secret.key
+database/*.db
+uploads/*
+!uploads/.gitkeep

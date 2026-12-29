@@ -153,7 +153,9 @@ class AccountAndActivityTests(unittest.TestCase):
                 ("test-user",),
             ).fetchone()["id"]
         self.assertEqual(self.client.get(f"/preview/{document_id}").status_code, 200)
-        self.assertEqual(self.client.get(f"/download/{document_id}").status_code, 200)
+        downloaded = self.client.get(f"/download/{document_id}")
+        self.assertEqual(downloaded.status_code, 200)
+        downloaded.close()
 
         delete_csrf = self.csrf(self.client, "/activity")
         deleted = self.client.post(f"/delete/{document_id}", data={
