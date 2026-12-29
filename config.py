@@ -4,10 +4,14 @@ import tempfile
 from datetime import timedelta
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-VERCEL_DEPLOYMENT = os.environ.get("VERCEL") == "1"
-PUBLIC_DEMO_MODE = VERCEL_DEPLOYMENT
-PUBLIC_DEMO_USERNAME = "demo"
-PUBLIC_DEMO_PASSWORD = "view-only-demo"
+VERCEL_DEPLOYMENT = (
+    os.environ.get("VERCEL") == "1"
+    or os.environ.get("BDV_SINGLE_USER_MODE") == "1"
+)
+SINGLE_USER_MODE = VERCEL_DEPLOYMENT
+SINGLE_USER_USERNAME = os.environ.get("BDV_SINGLE_USER_USERNAME")
+SINGLE_USER_FULL_NAME = os.environ.get("BDV_SINGLE_USER_FULL_NAME")
+SINGLE_USER_PASSWORD = os.environ.get("BDV_SINGLE_USER_PASSWORD")
 DATA_DIR = (
     os.path.join(tempfile.gettempdir(), "bharat-document-vault-public-demo")
     if VERCEL_DEPLOYMENT else BASE_DIR

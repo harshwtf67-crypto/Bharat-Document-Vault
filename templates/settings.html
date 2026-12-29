@@ -1,6 +1,9 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="page-head"><h1>Settings</h1></div>
+{% if SINGLE_USER_MODE %}
+<div class="empty"><p>Password changes are disabled in single-user Vercel mode.</p></div>
+{% else %}
 <form class="panel form-grid" method="post">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <h2 class="full">Change password</h2>
@@ -9,4 +12,5 @@
   <label>Confirm new password <input type="password" name="confirm" minlength="6" autocomplete="new-password" required></label>
   <button class="btn primary full">Update password</button>
 </form>
+{% endif %}
 {% endblock %}

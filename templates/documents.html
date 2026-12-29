@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_macros.html" import uploader, card %}
 {% block content %}
-<div class="page-head"><h1>{{ title }}</h1><div class="page-tools"><div class="view-toggle" aria-label="Document view"><button type="button" data-view="grid" class="active">▦</button><button type="button" data-view="list">☷</button></div><button class="btn primary" data-upload>＋ Upload Document</button></div></div>
+<div class="page-head"><h1>{{ title }}</h1><div class="page-tools"><div class="view-toggle" aria-label="Document view"><button type="button" data-view="grid" class="active">▦</button><button type="button" data-view="list">☷</button></div>{% if not SINGLE_USER_MODE %}<button class="btn primary" data-upload>＋ Upload Document</button>{% endif %}</div></div>
 <form class="filters">
   <input type="search" name="q" value="{{ q }}" placeholder="Search by file name">
   {% if view in ['all','uploaded'] %}
@@ -20,7 +20,7 @@
 {% if docs %}
 <section class="grid">{% for d in docs %}{{ card(d, request.full_path) }}{% endfor %}</section>
 {% else %}
-<div class="empty"><i>📂</i><p>No documents found.</p><button class="btn primary" data-upload>Add Documents</button></div>
+<div class="empty"><i>📂</i><p>{{ 'Documents are not stored in single-user Vercel mode.' if SINGLE_USER_MODE else 'No documents found.' }}</p>{% if not SINGLE_USER_MODE %}<button class="btn primary" data-upload>Add Documents</button>{% endif %}</div>
 {% endif %}
-{{ uploader(category if category in CATEGORIES else 'Identity') }}
+{% if not SINGLE_USER_MODE %}{{ uploader(category if category in CATEGORIES else 'Identity') }}{% endif %}
 {% endblock %}

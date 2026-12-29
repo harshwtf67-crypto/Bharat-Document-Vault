@@ -31,8 +31,9 @@
   {% endfor %}
 </section>
 {% else %}
-<div class="empty home-empty"><i>▤</i><p>Your document wallet is ready.</p><button class="btn primary" data-upload>Add your first document</button></div>
+<div class="empty home-empty"><i>▤</i><p>{{ 'Document uploads are disabled in single-user Vercel mode.' if SINGLE_USER_MODE else 'Your document wallet is ready.' }}</p>{% if not SINGLE_USER_MODE %}<button class="btn primary" data-upload>Add your first document</button>{% endif %}</div>
 {% endif %}
+{% if not SINGLE_USER_MODE %}
 <div class="section-title"><h2>Documents you might need</h2></div>
 <section class="suggestion-row" aria-label="Common document categories">
   <button class="suggestion" type="button" data-upload data-category="Identity">
@@ -48,6 +49,7 @@
     <span class="suggestion-mark"><img class="suggestion-logo" src="{{ url_for('static', filename='images/education-board-emblem.png') }}" alt=""></span><span>Education</span>
   </button>
 </section>
+{% endif %}
 <div class="section-title"><h2>Recent activity</h2><a href="{{ url_for('activity') }}">View all</a></div>
 {% if activity %}
 <ul class="activity-list" aria-label="Recent account activity">
@@ -64,5 +66,5 @@
 {% else %}
 <div class="empty activity-empty"><p>No account activity recorded yet.</p></div>
 {% endif %}
-{{ uploader() }}
+{% if not SINGLE_USER_MODE %}{{ uploader() }}{% endif %}
 {% endblock %}

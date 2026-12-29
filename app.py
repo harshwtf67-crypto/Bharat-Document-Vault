@@ -78,6 +78,42 @@ def init_db():
     conn.close()
 
 
+def init_single_user():
+    if not config.SINGLE_USER_MODE:
+        return
+    if (not config.SINGLE_USER_USERNAME or not config.SINGLE_USER_FULL_NAME
+            or not config.SINGLE_USER_PASSWORD or len(config.SINGLE_USER_PASSWORD) < 6):
+        raise RuntimeError(
+            "Set BDV_SINGLE_USER_USERNAME, BDV_SINGLE_USER_FULL_NAME, and "
+            "BDV_SINGLE_USER_PASSWORD (6+ characters) for Vercel."
+        )
+
+    conn = sqlite3.connect(config.DATABASE)
+    try:
+        conn.execute("DELETE FROM activity_logs")
+        conn.execute("DELETE FROM documents")
+        conn.execute("DELETE FROM users")
+        conn.execute(
+            "INSERT INTO users(username,password_hash,full_name) VALUES(?,?,?)",
+            (config.SINGLE_USER_USERNAME,
+             generate_password_hash(config.SINGLE_USER_PASSWORD),
+             config.SINGLE_USER_FULL_NAME),
+        )
+        user_id = conn.execute(
+            "SELECT id FROM users WHERE username=?", (config.SINGLE_USER_USERNAME,)
+        ).fetchone()[0]
+        conn.execute(
+            "INSERT INTO activity_logs(user_id,event_type,created_at) VALUES(?,?,?)",
+            (user_id, "account_created", datetime.now().isoformat(timespec="seconds")),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 # ---------- security ----------
 def csrf_token():
     if "csrf" not in session:
@@ -273,6 +309,8 @@ def login():
 @app.route("/register/")
 @app.route("/register", methods=["GET", "POST"])
 def register():
+    if config.SINGLE_USER_MODE:
+        abort(403, "Account registration is disabled in single-user mode.")
     if g.user:
         return redirect(url_for("dashboard"))
     form_data = request.form if request.method == "POST" else {}
@@ -387,6 +425,8 @@ def documents(view="all"):
 @app.post("/upload")
 @login_required
 def upload():
+    if config.SINGLE_USER_MODE:
+        abort(403, "Uploads are disabled in single-user mode.")
     category = request.form.get("category")
     if category not in config.CATEGORIES:
         return jsonify(error="Choose a category."), 400
@@ -446,6 +486,8 @@ def download(doc_id):
 @app.post("/delete/<int:doc_id>")
 @login_required
 def delete(doc_id):
+    if config.SINGLE_USER_MODE:
+        abort(403, "Document changes are disabled in single-user mode.")
     doc = own_document(doc_id)
     record_activity(g.user["id"], "document_deleted")
     db().execute("DELETE FROM documents WHERE id=?", (doc_id,))
@@ -460,6 +502,8 @@ def delete(doc_id):
 @login_required
 def profile():
     if request.method == "POST":
+        if config.SINGLE_USER_MODE:
+            abort(403, "Profile changes are disabled in single-user mode.")
         f = {k: request.form.get(k, "").strip()[:200]
              for k in ("full_name", "username", "email", "mobile", "dob", "gender", "address")}
         if not f["full_name"] or not f["username"]:
@@ -511,6 +555,8 @@ def avatar():
 @login_required
 def settings():
     if request.method == "POST":
+        if config.SINGLE_USER_MODE:
+            abort(403, "Password changes are disabled in single-user mode.")
         current, new = request.form.get("current", ""), request.form.get("new", "")
         if not check_password_hash(g.user["password_hash"], current):
             flash("Current password is incorrect.", "error")
@@ -537,6 +583,8 @@ def error_page(e):
 
 
 init_db()
+init_single_user()
+app.jinja_env.globals["SINGLE_USER_MODE"] = config.SINGLE_USER_MODE
 
 if __name__ == "__main__":
     print(f"\n  Laptop:  http://127.0.0.1:5000\n  Phone:   http://{lan_ip()}:5000  (same Wi-Fi)\n")

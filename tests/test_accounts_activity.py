@@ -171,6 +171,50 @@ class AccountAndActivityTests(unittest.TestCase):
         self.assertIn(b"Document downloaded", activity_page.data)
         self.assertIn(b"Document deleted", activity_page.data)
 
+    def test_single_user_mode_reinitializes_account_and_keeps_profile_accessible(self):
+        original_values = {
+            "mode": config.SINGLE_USER_MODE,
+            "username": config.SINGLE_USER_USERNAME,
+            "full_name": config.SINGLE_USER_FULL_NAME,
+            "password": config.SINGLE_USER_PASSWORD,
+        }
+        original_template_mode = vault.app.jinja_env.globals["SINGLE_USER_MODE"]
+        try:
+            config.SINGLE_USER_MODE = True
+            config.SINGLE_USER_USERNAME = "single-user"
+            config.SINGLE_USER_FULL_NAME = "Single User"
+            config.SINGLE_USER_PASSWORD = "private-only-password"
+            vault.app.jinja_env.globals["SINGLE_USER_MODE"] = True
+            vault.init_single_user()
+
+            csrf = self.csrf(self.client, "/")
+            signed_in = self.client.post("/", data={
+                "csrf_token": csrf,
+                "username": "single-user",
+                "password": "private-only-password",
+            })
+            self.assertEqual(signed_in.status_code, 302)
+            self.assertEqual(signed_in.headers["Location"], "/dashboard")
+
+            vault.init_single_user()
+            for path in ("/dashboard", "/activity", "/documents", "/profile", "/settings", "/avatar"):
+                with self.subTest(path=path):
+                    response = self.client.get(path)
+                    self.assertEqual(response.status_code, 200)
+                    response.close()
+
+            profile = self.client.get("/profile")
+            self.assertIn(b"Single User", profile.data)
+            self.assertIn(b"disabled", profile.data)
+            self.assertNotIn(b"Save profile", profile.data)
+            self.assertEqual(self.client.get("/register").status_code, 403)
+        finally:
+            config.SINGLE_USER_MODE = original_values["mode"]
+            config.SINGLE_USER_USERNAME = original_values["username"]
+            config.SINGLE_USER_FULL_NAME = original_values["full_name"]
+            config.SINGLE_USER_PASSWORD = original_values["password"]
+            vault.app.jinja_env.globals["SINGLE_USER_MODE"] = original_template_mode
+
     def test_password_can_be_changed_from_settings(self):
         self.assertEqual(self.create_account(self.client).status_code, 302)
         csrf = self.csrf(self.client, "/settings")

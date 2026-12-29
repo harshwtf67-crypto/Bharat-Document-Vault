@@ -11,6 +11,9 @@
   <section class="auth-card">
     <h1>Sign in</h1>
     <p class="muted">Use your DigiLocker credentials</p>
+    {% if SINGLE_USER_MODE %}
+    <p class="flash success">Single-user Vercel mode. Account changes and document uploads are disabled.</p>
+    {% endif %}
     {% include "_flash.html" %}
     <form method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -23,7 +26,9 @@
         <label class="check"><input type="checkbox" name="remember"> Remember me</label>
       </div>
       <button class="btn primary wide">Sign in securely</button>
+      {% if not SINGLE_USER_MODE %}
       <a class="btn wide" href="{{ url_for('register') }}">Create account</a>
+      {% endif %}
     </form>
   </section>
 </main>
