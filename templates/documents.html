@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import uploader, card %}
+{% block content %}
+<div class="page-head"><h1>{{ title }}</h1><div class="page-tools"><div class="view-toggle" aria-label="Document view"><button type="button" data-view="grid" class="active">▦</button><button type="button" data-view="list">☷</button></div><button class="btn primary" data-upload>＋ Upload Document</button></div></div>
+<form class="filters">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search by file name">
+  {% if view in ['all','uploaded'] %}
+  <select name="category" data-autosubmit aria-label="Category">
+    <option value="">All categories</option>
+    {% for c in CATEGORIES %}<option {{ 'selected' if c == category }}>{{ c }}</option>{% endfor %}
+  </select>
+  {% endif %}
+  <select name="sort" data-autosubmit aria-label="Sort">
+    {% for v, label in [('newest','Newest first'),('oldest','Oldest first'),('az','Name A–Z'),('za','Name Z–A')] %}
+    <option value="{{ v }}" {{ 'selected' if v == sort }}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <button class="btn primary">Search</button>
+</form>
+{% if docs %}
+<section class="grid">{% for d in docs %}{{ card(d, request.full_path) }}{% endfor %}</section>
+{% else %}
+<div class="empty"><i>📂</i><p>No documents found.</p><button class="btn primary" data-upload>Add Documents</button></div>
+{% endif %}
+{{ uploader(category if category in CATEGORIES else 'Identity') }}
+{% endblock %}

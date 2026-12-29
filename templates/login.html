@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Sign in · DigiLocker{% endblock %}
+{% block body_class %}auth{% endblock %}
+{% block shell %}
+<main class="auth-layout">
+  <section class="auth-visual">
+    <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="">
+    <h1>One place for all your documents</h1>
+    <p>Securely access and manage your personal digital documents.</p>
+  </section>
+  <section class="auth-card">
+    <h1>Sign in</h1>
+    <p class="muted">Use your DigiLocker credentials</p>
+    {% include "_flash.html" %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Username or mobile number <input name="username" autocomplete="username" placeholder="Enter username" required></label>
+      <label>Password
+        <span class="password"><input type="password" name="password" id="password" autocomplete="current-password" required>
+        <button type="button" data-toggle="password">Show</button></span>
+      </label>
+      <div class="row">
+        <label class="check"><input type="checkbox" name="remember"> Remember me</label>
+      </div>
+      <button class="btn primary wide">Sign in securely</button>
+      <a class="btn wide" href="{{ url_for('register') }}">Create account</a>
+    </form>
+  </section>
+</main>
+{% endblock %}

@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}{{ doc.name }} · BDV{% endblock %}
+{% block body_class %}viewer{% endblock %}
+{% macro badge() %}
+<div class="powered">
+  <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="">
+  <span><small>Powered by</small>DigiLocker</span>
+</div>
+{% endmacro %}
+{% block shell %}
+<main class="viewer-wrap">
+  <header class="viewer-top">
+    <a class="back" href="{{ url_for('documents') }}" aria-label="Back">←</a>
+    <button class="avatar-btn ring" data-open="profile-card" aria-label="View your profile card"><img src="{{ url_for('avatar') }}" alt=""></button>
+  </header>
+  {% include "_flash.html" %}
+
+  <article class="id-card">
+    <div class="card-brand">
+      <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="BDV">
+      <div><b>DigiLocker</b><small>Personal digital copy</small></div>
+      <span class="stripe"></span>
+    </div>
+
+    <div class="holder">
+      <img src="{{ url_for('avatar') }}" alt="Profile photo">
+      <div>
+        <b>{{ g.user.full_name }}</b>
+        <span>{{ g.user.dob|day('%d-%m-%Y') }}</span>
+        <span>{{ g.user.gender }}</span>
+      </div>
+    </div>
+
+    <div class="paper">
+      {% if doc.ext in ['jpg','jpeg','png'] %}
+        <img class="zoomable" src="{{ url_for('view_file', doc_id=doc.id) }}" alt="{{ doc.name }}" data-open="image-pop">
+      {% elif doc.ext == 'pdf' %}
+        <iframe src="{{ url_for('view_file', doc_id=doc.id) }}" title="{{ doc.name }}"></iframe>
+        <a class="btn wide" href="{{ url_for('view_file', doc_id=doc.id) }}" target="_blank">Open PDF full screen</a>
+      {% elif doc.ext == 'txt' %}
+        <pre>{{ text }}</pre>
+      {% else %}
+        <div class="empty"><i>📄</i><p>{{ doc.ext|upper }} files can't be previewed in the browser.</p>
+        <a class="btn primary" href="{{ url_for('download', doc_id=doc.id) }}">Download to open</a></div>
+      {% endif %}
+    </div>
+
+    <dl class="details">
+      <dt>Document</dt><dd>{{ doc.name }}</dd>
+      <dt>Category</dt><dd>{{ doc.category }}</dd>
+      <dt>Uploaded</dt><dd>{{ doc.uploaded_at|day }} · {{ doc.size|size }}</dd>
+      {% if g.user.address %}<dt>Address</dt><dd>{{ g.user.address }}</dd>{% endif %}
+    </dl>
+
+    <div class="card-foot">
+      {{ badge() }}
+      <button class="qr" data-open="qr-pop">{{ qr }}<span>Tap to Zoom</span></button>
+    </div>
+    <p class="tagline">मेरे दस्तावेज़, <em>मेरी तिजोरी</em></p>
+    <p class="disclaimer">Self-uploaded copy. Not a government-issued or verified ID.</p>
+  </article>
+
+  <aside class="know"><b>Did you know?</b><p>Your files are stored on your own laptop and open only after you sign in to DigiLocker.</p></aside>
+</main>
+
+<nav class="bottombar">
+  <a href="{{ url_for('dashboard') }}" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M12 3 2 12h3v8h5v-6h4v6h5v-8h3z"/></svg></a>
+  <button data-open="share-pop" aria-label="Share"><svg viewBox="0 0 24 24"><path d="M18 16a3 3 0 0 0-2.2 1l-6.9-4a3 3 0 0 0 0-2l6.9-4A3 3 0 1 0 15 5v1L8 10a3 3 0 1 0 0 4l7 4v1a3 3 0 1 0 3-3z"/></svg></button>
+  <button data-open="qr-pop" aria-label="Show QR code"><svg viewBox="0 0 24 24"><path d="M4 3h16v7H4zm2 2v3h12V5zM2 11h20v2H2zm2 3h16v7H4zm2 2v3h12v-3z"/></svg></button>
+</nav>
+
+<dialog id="profile-card" class="aadhaar-profile-dialog" aria-labelledby="aadhaar-profile-name">
+  <button class="aadhaar-profile-close" data-close aria-label="Close profile card">✕</button>
+  <article class="aadhaar-mini-card">
+    <img class="aadhaar-mini-photo" src="{{ url_for('avatar') }}" alt="Profile photo">
+    <h2 id="aadhaar-profile-name">{{ g.user.full_name or g.user.username }}</h2>
+    <p class="aadhaar-mini-details">
+      <span>DOB : {{ g.user.dob|day('%d-%m-%Y') if g.user.dob else 'Not provided' }}</span>
+      <span aria-hidden="true">|</span>
+      <span>Gender : {{ g.user.gender or 'Not provided' }}</span>
+    </p>
+    <div class="aadhaar-mini-powered">
+      <small>Powered by</small>
+      <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="DigiLocker">
+    </div>
+  </article>
+</dialog>
+
+<dialog id="qr-pop" class="center">
+  <button class="close-round" data-close aria-label="Close">✕</button>
+  <div class="qr-big">{{ qr }}</div>
+  <p>Scan on the same Wi-Fi and sign in to open this document.</p>
+</dialog>
+
+<dialog id="share-pop" class="center">
+  <button class="close-round" data-close aria-label="Close">✕</button>
+  <h2>Share</h2>
+  <a class="btn primary wide" href="{{ url_for('download', doc_id=doc.id) }}">Download file to share</a>
+  <input id="share-link" value="{{ link }}" readonly>
+  <button class="btn wide" data-copy="share-link">Copy link (needs your login)</button>
+</dialog>
+
+{% if doc.ext in ['jpg','jpeg','png'] %}
+<dialog id="image-pop" class="image-pop">
+  <button class="close-round" data-close aria-label="Close">✕</button>
+  <img src="{{ url_for('view_file', doc_id=doc.id) }}" alt="{{ doc.name }}">
+</dialog>
+{% endif %}
+{% endblock %}

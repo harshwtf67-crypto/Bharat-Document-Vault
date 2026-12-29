@@ -1,0 +1,90 @@
+{% from "_macros.html" import profile_card %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <meta name="theme-color" content="#6A3DF5">
+  <title>{% block title %}DigiLocker{% endblock %}</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='images/favicon-32x32.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="{% block body_class %}{% endblock %}">
+{% block shell %}
+<header class="topbar">
+  <button class="icon-btn menu-btn" data-menu aria-label="Open navigation">☰</button>
+  <div class="gov-brand">
+    <img src="{{ url_for('static', filename='images/india-flag.webp') }}" alt="">
+    <div><strong>Government of India</strong><small>Digital India Initiative</small></div>
+  </div>
+  <a class="brand" href="{{ url_for('dashboard') }}" aria-label="DigiLocker home">
+    <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="DigiLocker">
+  </a>
+  <nav class="topnav" aria-label="Primary navigation">
+    <a href="{{ url_for('dashboard') }}">Home</a>
+    <a href="{{ url_for('documents') }}">Issued Documents</a>
+    <a href="{{ url_for('documents') }}">My Drive</a>
+  </nav>
+  <div class="top-actions">
+    <button class="text-action" data-font="-1" aria-label="Decrease text size">A−</button>
+    <button class="text-action" data-font="0" aria-label="Reset text size">A</button>
+    <button class="text-action" data-font="1" aria-label="Increase text size">A+</button>
+    <a class="icon-btn search-btn" href="{{ url_for('documents') }}" aria-label="Search documents">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg>
+    </a>
+    <button class="icon-btn notification-btn" data-open="notifications-pop" aria-label="Notifications">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"></path></svg>
+    </button>
+    <div class="profile-menu">
+      <button class="profile-trigger" data-profile-menu aria-expanded="false">
+        <img src="{{ url_for('avatar') }}" alt="">
+        <span>{{ g.user.full_name.split()[0] }}</span><b>⌄</b>
+      </button>
+      <div class="profile-dropdown">
+        <button type="button" data-open="profile-card">View profile card</button>
+        <a href="{{ url_for('profile') }}">My Profile</a>
+        <a href="{{ url_for('settings') }}">Settings</a>
+        <form method="post" action="{{ url_for('logout') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit">Logout</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</header>
+<aside class="sidebar">
+  <div class="sidebar-brand"><img src="{{ url_for('static', filename='images/logo.svg') }}" alt="DigiLocker"></div>
+  <nav>
+    {% for label, icon, href in [
+      ('Home','⌂', url_for('dashboard')),
+      ('Issued Documents','▣', url_for('documents')),
+      ('Search Documents','⌕', url_for('documents')),
+      ('My Drive','▤', url_for('documents', view='uploaded')),
+      ('Shared Documents','↗', url_for('documents')),
+      ('Activity','◷', url_for('activity')),
+      ('Profile','👤', url_for('profile')),
+      ('Settings','⚙', url_for('settings')),
+      ] %}
+    <a href="{{ href }}" class="{{ 'active' if request.path == href }}"><i aria-hidden="true">{{ icon }}</i><span>{{ label }}</span></a>
+    {% endfor %}
+    <form method="post" action="{{ url_for('logout') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button><i>🚪</i>Logout</button>
+    </form>
+  </nav>
+</aside>
+<div class="scrim" data-menu></div>
+<main class="content">
+  {% include "_flash.html" %}
+  {% block content %}{% endblock %}
+</main>
+{{ profile_card(g.user, url_for('avatar')) }}
+<dialog id="notifications-pop">
+  <div class="dialog-head"><h2>Notifications</h2><button class="icon-btn" data-close aria-label="Close">✕</button></div>
+  <div class="empty"><i>♢</i><p>You’re all caught up.</p></div>
+</dialog>
+{% endblock %}
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

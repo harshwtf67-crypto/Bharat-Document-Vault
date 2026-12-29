@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head"><h1>Settings</h1></div>
+<form class="panel form-grid" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <h2 class="full">Change password</h2>
+  <label class="full">Current password <input type="password" name="current" autocomplete="current-password" required></label>
+  <label>New password <input type="password" name="new" minlength="6" autocomplete="new-password" required></label>
+  <label>Confirm new password <input type="password" name="confirm" minlength="6" autocomplete="new-password" required></label>
+  <button class="btn primary full">Update password</button>
+</form>
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Create account · DigiLocker{% endblock %}
+{% block body_class %}auth{% endblock %}
+{% block shell %}
+<main class="auth-layout">
+  <section class="auth-visual">
+    <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="DigiLocker">
+    <h1>Create your account</h1>
+    <p>Keep your documents organized in your personal document wallet.</p>
+  </section>
+  <section class="auth-card">
+    <h1>Registration</h1>
+    <p class="muted">Create a personal account</p>
+    {% include "_flash.html" %}
+    <form method="post" action="{{ url_for('register') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Full name <input name="full_name" value="{{ form_data.get('full_name', '') }}" autocomplete="name" required></label>
+      <label>Username <input name="username" value="{{ form_data.get('username', '') }}" autocomplete="username" required></label>
+      <label>Mobile number (optional)
+        <input type="tel" name="mobile" value="{{ form_data.get('mobile', '') }}" autocomplete="tel" inputmode="tel" placeholder="+91 98765 43210">
+      </label>
+      <label>Email address <input type="email" name="email" value="{{ form_data.get('email', '') }}" autocomplete="email"></label>
+      <label>Password <input type="password" name="password" minlength="6" autocomplete="new-password" required></label>
+      <label>Confirm password <input type="password" name="confirm_password" minlength="6" autocomplete="new-password" required></label>
+      <button class="btn primary wide">Create account</button>
+      <a class="btn wide" href="{{ url_for('login') }}">Already have an account? Sign in</a>
+    </form>
+  </section>
+</main>
+{% endblock %}

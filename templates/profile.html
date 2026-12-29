@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head"><h1>Profile</h1></div>
+<form class="panel form-grid" method="post" enctype="multipart/form-data">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="photo-row full">
+    <img id="avatar-preview" src="{{ url_for('avatar') }}" alt="Profile picture">
+    <label>Profile picture (JPG/PNG) <input type="file" name="avatar" accept=".jpg,.jpeg,.png" data-preview="avatar-preview"></label>
+  </div>
+  <label>Full name <input name="full_name" value="{{ g.user.full_name }}" required></label>
+  <label>Username <input name="username" value="{{ g.user.username }}" required></label>
+  <label>Email <input type="email" name="email" value="{{ g.user.email }}"></label>
+  <label>Mobile number <input type="tel" name="mobile" value="{{ g.user.mobile }}"></label>
+  <label>Date of birth <input type="date" name="dob" value="{{ g.user.dob }}"></label>
+  <label>Gender
+    <select name="gender">{% for x in ['Male','Female','Other'] %}<option {{ 'selected' if x == g.user.gender }}>{{ x }}</option>{% endfor %}</select>
+  </label>
+  <label class="full">Address <input name="address" value="{{ g.user.address }}"></label>
+  <button class="btn primary full">Save profile</button>
+</form>
+{% endblock %}

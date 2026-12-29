@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_macros.html" import activity_icon, activity_label %}
+{% block content %}
+<div class="page-head"><div><h1>Activity</h1><p class="muted">Sign-ins, profile changes, and document activity</p></div></div>
+{% if activity %}
+<section class="panel activity-panel" aria-label="Account activity history">
+  <ul class="activity-list">
+    {% for entry in activity %}
+    <li>
+      <span class="activity-marker">{{ activity_icon(entry.event_type) }}</span>
+      <div class="activity-entry">
+        <strong>{{ activity_label(entry.event_type) }}</strong>
+        <small>{{ entry.created_at|day('%d %b %Y, %I:%M %p') }}</small>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% else %}
+<div class="empty"><i>◷</i><p>No account activity recorded yet.</p></div>
+{% endif %}
+{% endblock %}
