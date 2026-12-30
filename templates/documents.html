@@ -1,9 +1,10 @@
 {% extends "base.html" %}
-{% from "_macros.html" import uploader, card %}
+{% from "_macros.html" import card %}
+{% block title %}{{ title }} · Bharat Document Vault{% endblock %}
 {% block content %}
-<div class="page-head"><h1>{{ title }}</h1><div class="page-tools"><div class="view-toggle" aria-label="Document view"><button type="button" data-view="grid" class="active">▦</button><button type="button" data-view="list">☷</button></div>{% if not SINGLE_USER_MODE %}<button class="btn primary" data-upload>＋ Upload Document</button>{% endif %}</div></div>
-<form class="filters">
-  <input type="search" name="q" value="{{ q }}" placeholder="Search by file name">
+<div class="page-head"><h1>{{ title }}</h1><div class="page-tools"><div class="view-toggle" role="group" aria-label="Document view"><button type="button" data-view="grid" class="active" aria-label="Grid view" aria-pressed="true">▦</button><button type="button" data-view="list" aria-label="List view" aria-pressed="false">☷</button></div><button class="btn primary" type="button" data-upload>＋ Upload document</button></div></div>
+<form class="filters" role="search">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search names and descriptions" aria-label="Search documents">
   {% if view in ['all','uploaded'] %}
   <select name="category" data-autosubmit aria-label="Category">
     <option value="">All categories</option>
@@ -20,7 +21,6 @@
 {% if docs %}
 <section class="grid">{% for d in docs %}{{ card(d, request.full_path) }}{% endfor %}</section>
 {% else %}
-<div class="empty"><i>📂</i><p>{{ 'Documents are not stored in single-user Vercel mode.' if SINGLE_USER_MODE else 'No documents found.' }}</p>{% if not SINGLE_USER_MODE %}<button class="btn primary" data-upload>Add Documents</button>{% endif %}</div>
+<div class="empty"><i>📂</i><p>{{ 'No documents match these filters.' if q or category else 'Your vault is empty. Upload a document to get started.' }}</p><button class="btn primary" type="button" data-upload>Add documents</button></div>
 {% endif %}
-{% if not SINGLE_USER_MODE %}{{ uploader(category if category in CATEGORIES else 'Identity') }}{% endif %}
 {% endblock %}

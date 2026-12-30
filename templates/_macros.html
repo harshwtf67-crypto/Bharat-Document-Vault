@@ -1,34 +1,41 @@
 {% macro uploader(default='Identity') %}
-<dialog id="upload-dialog">
-  <div class="dialog-head"><h2>Add Documents</h2><button class="icon-btn" data-close aria-label="Close">✕</button></div>
+<dialog id="upload-dialog" aria-labelledby="upload-dialog-title">
+  <div class="dialog-head"><h2 id="upload-dialog-title">Upload documents</h2><button class="icon-btn" type="button" data-close aria-label="Close">✕</button></div>
   <label>Category
-    <select id="upload-category">
+    <select id="upload-category" required>
       {% for c in CATEGORIES %}<option {{ 'selected' if c == default }}>{{ c }}</option>{% endfor %}
     </select>
+  </label>
+  <label>Document name (optional)
+    <input id="upload-name" maxlength="180" placeholder="Uses the file name if left blank">
+  </label>
+  <label>Description (optional)
+    <textarea id="upload-description" maxlength="1000" rows="3" placeholder="Add a short note about this document"></textarea>
   </label>
   <label class="dropzone" id="dropzone">
     <b>☁️ Drag and drop files here</b>
     <span>or tap to browse your device</span>
     <small>PDF, JPG, PNG, DOC, DOCX, XLS, XLSX, TXT · up to 10 MB each</small>
-    <input type="file" id="file-input" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx,.txt">
+    <input type="file" id="file-input" multiple data-max-size="{{ MAX_FILE_BYTES }}" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx,.txt" aria-label="Choose documents">
   </label>
-  <ul id="upload-list"></ul>
-  <button class="btn primary wide" id="upload-start" disabled>Upload</button>
+  <ul id="upload-list" aria-live="polite"></ul>
+  <button class="btn primary wide" id="upload-start" type="button" disabled>Upload</button>
 </dialog>
 {% endmacro %}
 
 {% macro card(doc, back) %}
 <article class="doc">
-  <a class="thumb t-{{ doc.ext }}" href="{{ url_for('preview', doc_id=doc.id) }}">
+  <a class="thumb t-{{ doc.ext }}" href="{{ url_for('preview', doc_id=doc.id, back=back) }}">
     {% if doc.ext in ['jpg','jpeg','png'] %}<img loading="lazy" src="{{ url_for('view_file', doc_id=doc.id) }}" alt="">
     {% else %}<span>{{ doc.ext|upper }}</span>{% endif %}
   </a>
   <div class="doc-info">
     <h3 title="{{ doc.name }}">{{ doc.name }}</h3>
     <p><span class="tag">{{ doc.category }}</span> {{ doc.uploaded_at|day }} · {{ doc.size|size }}</p>
+    {% if doc.description %}<p class="doc-description">{{ doc.description }}</p>{% endif %}
   </div>
   <div class="doc-actions">
-    <a class="btn small primary" href="{{ url_for('preview', doc_id=doc.id) }}">Preview</a>
+    <a class="btn small primary" href="{{ url_for('preview', doc_id=doc.id, back=back) }}">Preview</a>
     <a class="btn small" href="{{ url_for('download', doc_id=doc.id) }}">Download</a>
     <form method="post" action="{{ url_for('delete', doc_id=doc.id) }}" data-confirm="Delete this document permanently?">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -44,7 +51,7 @@
   <button class="close-round" data-close aria-label="Close profile card">✕</button>
   <article class="profile-preview-card">
     <header class="profile-card-header">
-      <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="DigiLocker">
+      <img src="{{ url_for('static', filename='images/brand.svg') }}" alt="Bharat Document Vault">
       <span>PERSONAL PROFILE</span>
     </header>
     <div class="profile-card-content">

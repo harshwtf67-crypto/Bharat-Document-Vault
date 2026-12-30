@@ -2,6 +2,7 @@ import io
 import os
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 import app as vault
 import config
@@ -71,6 +72,8 @@ class AccountAndActivityTests(unittest.TestCase):
         dashboard = self.client.get("/dashboard")
         self.assertEqual(dashboard.status_code, 200)
         self.assertIn(b"Account created successfully.", dashboard.data)
+        self.assertIn(b"Total documents", dashboard.data)
+        self.assertIn(b'href="/documents/identity"', dashboard.data)
 
         logout_csrf = self.csrf(self.client, "/dashboard")
         self.client.post("/logout", data={"csrf_token": logout_csrf})
@@ -171,7 +174,116 @@ class AccountAndActivityTests(unittest.TestCase):
         self.assertIn(b"Document downloaded", activity_page.data)
         self.assertIn(b"Document deleted", activity_page.data)
 
-    def test_single_user_mode_reinitializes_account_and_keeps_profile_accessible(self):
+    def test_document_metadata_search_categories_and_private_access(self):
+        self.assertEqual(self.create_account(self.client).status_code, 302)
+        csrf = self.csrf(self.client, "/documents")
+        uploaded = self.client.post("/upload", data={
+            "csrf_token": csrf,
+            "category": "Identity",
+            "name": "Travel ID",
+            "description": "Passport for travel",
+            "file": (io.BytesIO(b"private notes"), "notes.txt"),
+        }, content_type="multipart/form-data")
+        self.assertEqual(uploaded.status_code, 200)
+        second = self.client.post("/upload", data={
+            "csrf_token": csrf,
+            "category": "Identity",
+            "name": "Aadhaar copy",
+            "file": (io.BytesIO(b"second document"), "aadhaar.txt"),
+        }, content_type="multipart/form-data")
+        self.assertEqual(second.status_code, 200)
+
+        identity = self.client.get("/documents/identity?q=passport")
+        self.assertEqual(identity.status_code, 200)
+        self.assertIn(b"Travel ID", identity.data)
+        self.assertIn(b"Passport for travel", identity.data)
+        self.assertNotIn(b"Travel ID", self.client.get("/documents/education").data)
+        sorted_docs = self.client.get("/documents/identity?sort=az")
+        self.assertLess(sorted_docs.data.index(b"Aadhaar copy"), sorted_docs.data.index(b"Travel ID"))
+
+        with vault.app.app_context():
+            doc_id = vault.db().execute(
+                "SELECT id FROM documents WHERE name=?", ("Travel ID",)
+            ).fetchone()["id"]
+            vault.db().execute(
+                "INSERT INTO users(username,password_hash,full_name) VALUES(?,?,?)",
+                ("other-user", "unused", "Other User"),
+            )
+            other_user_id = vault.db().execute(
+                "SELECT id FROM users WHERE username=?", ("other-user",)
+            ).fetchone()["id"]
+            vault.db().commit()
+
+        preview = self.client.get(f"/preview/{doc_id}?back=/documents/identity")
+        self.assertEqual(preview.status_code, 200)
+        self.assertIn(b'href="/documents/identity"', preview.data)
+        self.assertIn(b"Passport for travel", preview.data)
+        downloaded = self.client.get(f"/download/{doc_id}")
+        self.assertEqual(downloaded.data, b"private notes")
+
+        other_client = vault.app.test_client()
+        other_client.get("/")
+        with other_client.session_transaction() as state:
+            state["uid"] = other_user_id
+        self.assertEqual(other_client.get(f"/download/{doc_id}").status_code, 404)
+        self.assertEqual(other_client.get(f"/file/{doc_id}").status_code, 404)
+        self.assertEqual(vault.app.test_client().get(f"/preview/{doc_id}").status_code, 302)
+        with vault.app.app_context():
+            vault.db().execute(
+                "UPDATE documents SET stored=? WHERE id=?", ("../../database/vault.db", doc_id)
+            )
+            vault.db().commit()
+        self.assertEqual(self.client.get(f"/download/{doc_id}").status_code, 404)
+
+    def test_upload_rejects_mismatched_content_and_missing_csrf(self):
+        self.assertEqual(self.create_account(self.client).status_code, 302)
+        csrf = self.csrf(self.client, "/documents")
+        rejected = self.client.post("/upload", data={
+            "csrf_token": csrf,
+            "category": "Identity",
+            "file": (io.BytesIO(b"not a pdf"), "forged.pdf"),
+        }, content_type="multipart/form-data")
+        self.assertEqual(rejected.status_code, 400)
+        self.assertEqual(self.client.post("/logout").status_code, 400)
+
+    def test_upload_enforces_exact_maximum_file_size(self):
+        self.assertEqual(self.create_account(self.client).status_code, 302)
+        csrf = self.csrf(self.client, "/documents")
+        too_large = b"x" * (config.MAX_FILE_BYTES + 1)
+        response = self.client.post("/upload", data={
+            "csrf_token": csrf,
+            "category": "Other",
+            "file": (io.BytesIO(too_large), "large.txt"),
+        }, content_type="multipart/form-data")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(b"larger than 10 MB", response.data)
+
+    def test_protected_routes_and_invalid_paths(self):
+        anonymous = vault.app.test_client()
+        for path in ("/dashboard", "/activity", "/documents", "/profile", "/settings"):
+            with self.subTest(path=path):
+                self.assertEqual(anonymous.get(path).status_code, 302)
+
+        self.assertEqual(self.create_account(self.client).status_code, 302)
+        for path in (
+            "/dashboard",
+            "/activity",
+            "/documents",
+            "/documents/identity",
+            "/documents/education",
+            "/documents/address",
+            "/documents/other",
+            "/profile",
+            "/settings",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 200)
+        for path in ("/dashboard4", "/documents/not-a-category", "/preview/999", "/file/999"):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 404)
+        self.assertEqual(self.client.get("/logout").status_code, 405)
+
+    def test_single_user_mode_preserves_data_and_allows_document_account_updates(self):
         original_values = {
             "mode": config.SINGLE_USER_MODE,
             "username": config.SINGLE_USER_USERNAME,
@@ -196,6 +308,18 @@ class AccountAndActivityTests(unittest.TestCase):
             self.assertEqual(signed_in.status_code, 302)
             self.assertEqual(signed_in.headers["Location"], "/dashboard")
 
+            upload_csrf = self.csrf(self.client, "/dashboard")
+            uploaded = self.client.post("/upload", data={
+                "csrf_token": upload_csrf,
+                "category": "Education",
+                "file": (io.BytesIO(b"certificate"), "certificate.txt"),
+            }, content_type="multipart/form-data")
+            self.assertEqual(uploaded.status_code, 200)
+            with vault.app.app_context():
+                document_id = vault.db().execute(
+                    "SELECT id FROM documents WHERE name='certificate.txt'"
+                ).fetchone()["id"]
+
             vault.init_single_user()
             for path in ("/dashboard", "/activity", "/documents", "/profile", "/settings", "/avatar"):
                 with self.subTest(path=path):
@@ -206,7 +330,50 @@ class AccountAndActivityTests(unittest.TestCase):
             profile = self.client.get("/profile")
             self.assertIn(b"Single User", profile.data)
             self.assertIn(b"disabled", profile.data)
-            self.assertNotIn(b"Save profile", profile.data)
+            self.assertIn(b"Save profile", profile.data)
+
+            profile_csrf = self.csrf(self.client, "/profile")
+            updated = self.client.post("/profile", data={
+                "csrf_token": profile_csrf,
+                "full_name": "Updated Single User",
+                "email": "updated@example.com",
+                "mobile": "",
+                "dob": "",
+                "gender": "",
+                "address": "",
+            })
+            self.assertEqual(updated.status_code, 302)
+            settings_csrf = self.csrf(self.client, "/settings")
+            password_update = self.client.post("/settings", data={
+                "csrf_token": settings_csrf,
+                "current": "private-only-password",
+                "new": "changed-single-password",
+                "confirm": "changed-single-password",
+            })
+            self.assertEqual(password_update.status_code, 302)
+            vault.init_single_user()
+            with vault.app.app_context():
+                self.assertEqual(
+                    vault.db().execute("SELECT COUNT(*) FROM users").fetchone()[0], 1
+                )
+                self.assertEqual(
+                    vault.db().execute("SELECT id FROM documents").fetchone()["id"],
+                    document_id,
+                )
+            logout_csrf = self.csrf(self.client, "/dashboard")
+            self.assertEqual(
+                self.client.post("/logout", data={"csrf_token": logout_csrf}).status_code,
+                302,
+            )
+            self.assertEqual(
+                self.sign_in(self.client, "single-user", "private-only-password").status_code,
+                200,
+            )
+            self.assertEqual(
+                self.sign_in(self.client, "single-user", "changed-single-password").status_code,
+                302,
+            )
+            self.assertEqual(self.client.get(f"/preview/{document_id}").status_code, 200)
             self.assertEqual(self.client.get("/register").status_code, 403)
         finally:
             config.SINGLE_USER_MODE = original_values["mode"]
@@ -214,6 +381,37 @@ class AccountAndActivityTests(unittest.TestCase):
             config.SINGLE_USER_FULL_NAME = original_values["full_name"]
             config.SINGLE_USER_PASSWORD = original_values["password"]
             vault.app.jinja_env.globals["SINGLE_USER_MODE"] = original_template_mode
+
+    def test_single_user_seed_refuses_conflicting_account_without_deleting_data(self):
+        with vault.app.app_context():
+            vault.db().execute(
+                "INSERT INTO users(username,password_hash,full_name) VALUES(?,?,?)",
+                ("existing-user", "unused", "Existing User"),
+            )
+            vault.db().commit()
+        original_values = (
+            config.SINGLE_USER_MODE,
+            config.SINGLE_USER_USERNAME,
+            config.SINGLE_USER_FULL_NAME,
+            config.SINGLE_USER_PASSWORD,
+        )
+        try:
+            config.SINGLE_USER_MODE = True
+            config.SINGLE_USER_USERNAME = "configured-user"
+            config.SINGLE_USER_FULL_NAME = "Configured User"
+            config.SINGLE_USER_PASSWORD = "temporary-password"
+            with self.assertRaises(vault.SingleUserAccountConflict):
+                vault.init_single_user()
+            with vault.app.app_context():
+                users = vault.db().execute("SELECT username FROM users").fetchall()
+                self.assertEqual([row["username"] for row in users], ["existing-user"])
+        finally:
+            (
+                config.SINGLE_USER_MODE,
+                config.SINGLE_USER_USERNAME,
+                config.SINGLE_USER_FULL_NAME,
+                config.SINGLE_USER_PASSWORD,
+            ) = original_values
 
     def test_password_can_be_changed_from_settings(self):
         self.assertEqual(self.create_account(self.client).status_code, 302)
@@ -231,16 +429,69 @@ class AccountAndActivityTests(unittest.TestCase):
             ).fetchone()["password_hash"]
             self.assertTrue(check_password_hash(password_hash, "updatedpass"))
 
-    def test_database_startup_removes_old_rate_limit_table(self):
+    def test_database_initialization_preserves_unrelated_table_data(self):
         with vault.app.app_context():
             vault.db().execute("CREATE TABLE otp_rate_limits(mobile TEXT)")
+            vault.db().execute("INSERT INTO otp_rate_limits(mobile) VALUES(?)", ("1234567890",))
             vault.db().commit()
         vault.init_db()
         with vault.app.app_context():
-            table = vault.db().execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='otp_rate_limits'"
-            ).fetchone()
-            self.assertIsNone(table)
+            row = vault.db().execute("SELECT mobile FROM otp_rate_limits").fetchone()
+            self.assertEqual(row["mobile"], "1234567890")
+
+    def test_supabase_object_store_adapter_keeps_object_keys_private(self):
+        original_values = (
+            config.SUPABASE_URL,
+            config.SUPABASE_SERVICE_ROLE_KEY,
+            config.SUPABASE_STORAGE_BUCKET,
+        )
+        fake_client = Mock()
+        bucket = fake_client.storage.from_.return_value
+        bucket.download.return_value = b"private content"
+        try:
+            config.SUPABASE_URL = "https://example.supabase.co"
+            config.SUPABASE_SERVICE_ROLE_KEY = "server-only-test-key"
+            config.SUPABASE_STORAGE_BUCKET = "private-documents"
+            with patch.object(vault, "supabase_client", return_value=fake_client):
+                stored = vault.save_bytes(b"private content", "txt")
+                self.assertEqual(vault.read_stored_bytes(stored), b"private content")
+                bucket.download.assert_called_once_with(stored)
+                vault.remove_file(stored)
+            self.assertTrue(stored.endswith(".txt"))
+            bucket.upload.assert_called_once()
+            bucket.remove.assert_called_once_with([stored])
+        finally:
+            (
+                config.SUPABASE_URL,
+                config.SUPABASE_SERVICE_ROLE_KEY,
+                config.SUPABASE_STORAGE_BUCKET,
+            ) = original_values
+
+    def test_production_without_persistence_configuration_shows_setup_page(self):
+        original_mode = config.VERCEL_DEPLOYMENT
+        original_initialized = vault.app.config["BDV_STORAGE_INITIALIZED"]
+        try:
+            config.VERCEL_DEPLOYMENT = True
+            vault.app.config["BDV_STORAGE_INITIALIZED"] = False
+            with patch.dict(os.environ, {}, clear=True):
+                response = self.client.get("/")
+            self.assertEqual(response.status_code, 503)
+            self.assertIn(b"DATABASE_URL", response.data)
+            self.assertIn(b"SUPABASE_STORAGE_BUCKET", response.data)
+        finally:
+            config.VERCEL_DEPLOYMENT = original_mode
+            vault.app.config["BDV_STORAGE_INITIALIZED"] = original_initialized
+
+    def test_postgres_adapter_translates_placeholders_and_preserves_row_access(self):
+        connection = Mock()
+        adapter = vault.DatabaseConnection(connection, postgres=True)
+        adapter.execute("SELECT id FROM users WHERE username=?", ("test-user",))
+        connection.execute.assert_called_once_with(
+            "SELECT id FROM users WHERE username=%s", ("test-user",)
+        )
+        row = vault.HybridRow((("id", 4), ("username", "test-user")))
+        self.assertEqual(row[0], 4)
+        self.assertEqual(row["username"], "test-user")
 
 
 if __name__ == "__main__":

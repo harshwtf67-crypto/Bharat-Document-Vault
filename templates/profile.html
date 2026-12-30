@@ -1,22 +1,23 @@
 {% extends "base.html" %}
+{% block title %}Profile · Bharat Document Vault{% endblock %}
 {% block content %}
 <div class="page-head"><h1>Profile</h1></div>
-{% if SINGLE_USER_MODE %}<p class="muted">Profile editing is disabled in single-user Vercel mode.</p>{% endif %}
+{% if SINGLE_USER_MODE %}<p class="muted">This deployment has one configured account. Its username is managed in deployment settings; other profile details remain editable.</p>{% endif %}
 <form class="panel form-grid" method="post" enctype="multipart/form-data">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="photo-row full">
     <img id="avatar-preview" src="{{ url_for('avatar') }}" alt="Profile picture">
-    <label>Profile picture (JPG/PNG) <input type="file" name="avatar" accept=".jpg,.jpeg,.png" data-preview="avatar-preview" {{ 'disabled' if SINGLE_USER_MODE }}></label>
+    <label>Profile picture (JPG/PNG) <input type="file" name="avatar" accept=".jpg,.jpeg,.png" data-preview="avatar-preview"></label>
   </div>
-  <label>Full name <input name="full_name" value="{{ g.user.full_name }}" required {{ 'disabled' if SINGLE_USER_MODE }}></label>
-  <label>Username <input name="username" value="{{ g.user.username }}" required {{ 'disabled' if SINGLE_USER_MODE }}></label>
-  <label>Email <input type="email" name="email" value="{{ g.user.email }}" {{ 'disabled' if SINGLE_USER_MODE }}></label>
-  <label>Mobile number <input type="tel" name="mobile" value="{{ g.user.mobile }}" {{ 'disabled' if SINGLE_USER_MODE }}></label>
-  <label>Date of birth <input type="date" name="dob" value="{{ g.user.dob }}" {{ 'disabled' if SINGLE_USER_MODE }}></label>
+  <label>Full name <input name="full_name" value="{{ g.user.full_name or '' }}" maxlength="200" required></label>
+  <label>Username <input name="username" value="{{ g.user.username }}" maxlength="200" required {{ 'disabled' if SINGLE_USER_MODE }}></label>
+  <label>Email <input type="email" name="email" value="{{ g.user.email or '' }}" maxlength="200"></label>
+  <label>Mobile number <input type="tel" name="mobile" value="{{ g.user.mobile or '' }}" maxlength="200"></label>
+  <label>Date of birth <input type="date" name="dob" value="{{ g.user.dob or '' }}"></label>
   <label>Gender
-    <select name="gender" {{ 'disabled' if SINGLE_USER_MODE }}>{% for x in ['Male','Female','Other'] %}<option {{ 'selected' if x == g.user.gender }}>{{ x }}</option>{% endfor %}</select>
+    <select name="gender"><option value="" {{ 'selected' if not g.user.gender }}>Not set</option>{% for x in ['Male','Female','Other'] %}<option {{ 'selected' if x == g.user.gender }}>{{ x }}</option>{% endfor %}</select>
   </label>
-  <label class="full">Address <input name="address" value="{{ g.user.address }}" {{ 'disabled' if SINGLE_USER_MODE }}></label>
-  {% if not SINGLE_USER_MODE %}<button class="btn primary full">Save profile</button>{% endif %}
+  <label class="full">Address <input name="address" value="{{ g.user.address or '' }}" maxlength="200"></label>
+  <button class="btn primary full">Save profile</button>
 </form>
 {% endblock %}

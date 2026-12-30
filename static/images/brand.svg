@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 64" role="img" aria-labelledby="title">
+  <title id="title">Bharat Document Vault</title>
+  <rect x="3" y="6" width="52" height="52" rx="14" fill="#6a3df5"/>
+  <path d="M19 29v-5a10 10 0 0 1 20 0v5m-23 0h26v19H16z" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="4"/>
+  <circle cx="29" cy="38" r="2.5" fill="#fff"/>
+  <path d="M29 40v3" stroke="#fff" stroke-linecap="round" stroke-width="2.5"/>
+  <text x="69" y="41" fill="#081854" font-family="Segoe UI,Arial,sans-serif" font-size="24" font-weight="700">Bharat Document Vault</text>
+</svg>

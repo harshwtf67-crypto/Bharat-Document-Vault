@@ -59,3 +59,25 @@ body.viewer{background:#EEF2F7;padding-bottom:86px}.viewer-wrap{max-width:600px;
 @media(max-width:620px){.aadhaar-mini-card{min-height:560px;padding:72px 18px 30px}.aadhaar-mini-photo{width:min(220px,42vw);height:min(220px,42vw)}.aadhaar-profile-close{top:22px;right:22px}}
 @media(max-width:420px){.aadhaar-mini-card{min-height:520px;padding-right:14px;padding-left:14px}.aadhaar-mini-details{gap:7px}}
 @media(max-height:700px){.aadhaar-profile-dialog{max-height:calc(100dvh - 36px)}.aadhaar-mini-card{min-height:0;padding:52px 24px 24px}.aadhaar-mini-photo{width:min(190px,32vh);height:min(190px,32vh);margin-bottom:20px}.aadhaar-mini-card h2{margin-bottom:12px;font-size:clamp(1.45rem,4vw,2rem)}.aadhaar-mini-powered{padding:5px 12px}.aadhaar-mini-powered img{width:160px;height:32px}.aadhaar-profile-close{top:16px;right:20px}}
+
+:focus-visible{outline:3px solid rgba(106,61,245,.45);outline-offset:2px}
+textarea{width:100%;min-height:88px;margin-top:5px;padding:10px 12px;border:1px solid #CDD3DE;border-radius:8px;background:#fff;color:var(--text);font:inherit;resize:vertical}
+textarea:focus{outline:3px solid rgba(106,61,245,.12);border-color:var(--primary)}
+.sidebar nav>button{display:flex;align-items:center;gap:12px;min-height:46px;width:100%;padding:8px 13px;border:0;border-radius:9px;background:var(--primary);color:#fff;font-size:.9rem;font-weight:700;text-align:left}
+.sidebar nav>button:hover{background:#5930D8;transform:translateY(-1px)}
+.sidebar nav>button i{display:grid;place-items:center;width:24px;height:24px;font-style:normal;font-size:1.05rem}
+.stats{grid-template-columns:repeat(4,minmax(0,1fr));margin:18px 0}
+.quick-actions{display:flex;flex-wrap:wrap;gap:10px}
+.quick-actions .btn{min-width:170px}
+.doc-description{margin:8px 0 0;color:var(--muted);font-size:.82rem;overflow-wrap:anywhere}
+.dropzone:focus-within{outline:3px solid rgba(106,61,245,.25);outline-offset:2px}
+#upload-list .bad{color:var(--error)}
+#upload-list .ok{color:var(--success)}
+dialog label{margin:12px 0}
+dialog input:not([type=file]),dialog select,dialog textarea{margin-top:5px}
+dialog input[type=file]:focus-visible{outline:3px solid var(--primary)}
+.brand img{width:222px;object-position:left center}
+.sidebar-brand img{width:175px}
+@media(max-width:860px){.brand img{width:215px}.sidebar-brand img{width:175px}}
+@media(max-width:620px){.stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.stats>div{padding-left:62px}.stats>div:before{left:12px}.page-tools{display:flex}.page-tools .view-toggle{display:none}.quick-actions .btn{flex:1 1 100%}}
+@media(max-width:380px){.stats{grid-template-columns:1fr}.brand img{width:160px}.topbar{gap:2px}}

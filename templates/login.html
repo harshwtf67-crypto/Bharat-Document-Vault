@@ -1,18 +1,18 @@
 {% extends "base.html" %}
-{% block title %}Sign in · DigiLocker{% endblock %}
+{% block title %}Sign in · Bharat Document Vault{% endblock %}
 {% block body_class %}auth{% endblock %}
 {% block shell %}
 <main class="auth-layout">
   <section class="auth-visual">
-    <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="">
+    <img src="{{ url_for('static', filename='images/brand.svg') }}" alt="Bharat Document Vault">
     <h1>One place for all your documents</h1>
-    <p>Securely access and manage your personal digital documents.</p>
+    <p>Securely access and manage your personal documents in one private space.</p>
   </section>
   <section class="auth-card">
     <h1>Sign in</h1>
-    <p class="muted">Use your DigiLocker credentials</p>
+    <p class="muted">Use your Bharat Document Vault account</p>
     {% if SINGLE_USER_MODE %}
-    <p class="flash success">Single-user Vercel mode. Account changes and document uploads are disabled.</p>
+    <p class="flash success">Registration is disabled for this deployment. Your configured account can manage documents and profile settings.</p>
     {% endif %}
     {% include "_flash.html" %}
     <form method="post">
@@ -25,7 +25,7 @@
       <div class="row">
         <label class="check"><input type="checkbox" name="remember"> Remember me</label>
       </div>
-      <button class="btn primary wide">Sign in securely</button>
+      <button class="btn primary wide">Sign in</button>
       {% if not SINGLE_USER_MODE %}
       <a class="btn wide" href="{{ url_for('register') }}">Create account</a>
       {% endif %}

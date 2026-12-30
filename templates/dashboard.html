@@ -1,70 +1,93 @@
 {% extends "base.html" %}
-{% from "_macros.html" import uploader, card, activity_icon, activity_label %}
+{% from "_macros.html" import activity_icon, activity_label %}
+{% block title %}Dashboard · Bharat Document Vault{% endblock %}
 {% block content %}
 <section class="home-hero">
   <div class="home-greeting">
-    <p class="home-eyebrow">YOUR DIGITAL DOCUMENT WALLET</p>
+    <p class="home-eyebrow">YOUR PRIVATE DOCUMENT SPACE</p>
     <h1>Hello, {{ (g.user.full_name or g.user.username).split()[0] }}!</h1>
-    <p>Your documents, together in one place.</p>
+    <p>Find, organize, and securely manage your documents.</p>
   </div>
   <button class="home-profile" type="button" data-open="profile-card" aria-label="View your profile card">
     <img src="{{ url_for('avatar') }}" alt="">
   </button>
 </section>
-<div class="section-title"><h2>Your Documents</h2><a href="{{ url_for('documents') }}">See all</a></div>
-{% if recent %}
-<section class="issued-carousel" aria-label="Your recent documents">
-  {% for d in recent %}
-  <a class="issued-card" href="{{ url_for('preview', doc_id=d.id) }}">
-    <div class="issued-card-brand">
-      {% if 'aadhaar' in d.name|lower %}
-        <img src="{{ url_for('static', filename='images/aadhaar.jpg') }}" alt="Aadhaar">
-      {% else %}
-        <span class="issued-file-icon">{{ d.ext|upper }}</span>
-      {% endif %}
-      <span class="issued-status">In your locker</span>
-    </div>
-    <strong>{{ d.name }}</strong>
-    <span class="issued-card-meta">{{ d.category }} · {{ d.uploaded_at|day }}</span>
-    <span class="issued-card-link">View document <b aria-hidden="true">→</b></span>
-  </a>
-  {% endfor %}
+
+<section class="stats" aria-label="Document statistics">
+  <div><b>{{ total }}</b><span>Total documents</span></div>
+  <div><b>{{ used|size }}</b><span>Storage used</span></div>
+  <div><b>{{ this_month }}</b><span>Added this month</span></div>
+  <div><b>{{ active_categories }}</b><span>Categories in use</span></div>
 </section>
-{% else %}
-<div class="empty home-empty"><i>▤</i><p>{{ 'Document uploads are disabled in single-user Vercel mode.' if SINGLE_USER_MODE else 'Your document wallet is ready.' }}</p>{% if not SINGLE_USER_MODE %}<button class="btn primary" data-upload>Add your first document</button>{% endif %}</div>
-{% endif %}
-{% if not SINGLE_USER_MODE %}
-<div class="section-title"><h2>Documents you might need</h2></div>
-<section class="suggestion-row" aria-label="Common document categories">
-  <button class="suggestion" type="button" data-upload data-category="Identity">
-    <span class="suggestion-mark"><img src="{{ url_for('static', filename='images/aadhaar.jpg') }}" alt=""></span><span>Aadhaar</span>
-  </button>
-  <button class="suggestion" type="button" data-upload data-category="Identity">
-    <span class="suggestion-mark"><img class="suggestion-logo" src="{{ url_for('static', filename='images/pan-card-emblem.png') }}" alt=""></span><span>PAN Card</span>
-  </button>
-  <button class="suggestion" type="button" data-upload data-category="Address">
-    <span class="suggestion-mark"><img class="suggestion-logo" src="{{ url_for('static', filename='images/driving-license-emblem.png') }}" alt=""></span><span>Driving Licence</span>
-  </button>
-  <button class="suggestion" type="button" data-upload data-category="Education">
-    <span class="suggestion-mark"><img class="suggestion-logo" src="{{ url_for('static', filename='images/education-board-emblem.png') }}" alt=""></span><span>Education</span>
-  </button>
+
+<section aria-labelledby="quick-actions-title">
+  <div class="section-title"><h2 id="quick-actions-title">Quick actions</h2></div>
+  <div class="quick-actions">
+    <button class="btn primary" type="button" data-upload>＋ Upload document</button>
+    <a class="btn" href="{{ url_for('documents') }}">Browse my documents</a>
+    <a class="btn" href="{{ url_for('activity') }}">View recent activity</a>
+  </div>
 </section>
-{% endif %}
-<div class="section-title"><h2>Recent activity</h2><a href="{{ url_for('activity') }}">View all</a></div>
-{% if activity %}
-<ul class="activity-list" aria-label="Recent account activity">
-  {% for entry in activity %}
-  <li>
-    <span class="activity-marker">{{ activity_icon(entry.event_type) }}</span>
-    <div class="activity-entry">
-      <strong>{{ activity_label(entry.event_type) }}</strong>
-      <small>{{ entry.created_at|day('%d %b %Y, %I:%M %p') }}</small>
-    </div>
-  </li>
-  {% endfor %}
-</ul>
-{% else %}
-<div class="empty activity-empty"><p>No account activity recorded yet.</p></div>
-{% endif %}
-{% if not SINGLE_USER_MODE %}{{ uploader() }}{% endif %}
+
+<section aria-labelledby="categories-title">
+  <div class="section-title"><h2 id="categories-title">Document categories</h2></div>
+  <div class="categories">
+    {% for category, icon in [('Identity','▣'),('Education','▤'),('Address','⌂'),('Other','▧')] %}
+    <a class="category-card" href="{{ url_for('documents', view=category|lower) }}">
+      <span class="category-icon" aria-hidden="true">{{ icon }}</span>
+      <span><strong>{{ category }}</strong><small>{{ counts[category] }} documents</small></span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+
+<section aria-labelledby="recent-documents-title">
+  <div class="section-title"><h2 id="recent-documents-title">Recently uploaded</h2><a href="{{ url_for('documents') }}">See all</a></div>
+  {% if recent %}
+  <div class="grid dashboard-documents">
+    {% for d in recent %}
+    <article class="doc">
+      <a class="thumb t-{{ d.ext }}" href="{{ url_for('preview', doc_id=d.id, back=url_for('dashboard')) }}" aria-label="Preview {{ d.name }}">
+        {% if d.ext in ['jpg','jpeg','png'] %}
+        <img loading="lazy" src="{{ url_for('view_file', doc_id=d.id) }}" alt="">
+        {% else %}<span>{{ d.ext|upper }}</span>{% endif %}
+      </a>
+      <div class="doc-info">
+        <h3 title="{{ d.name }}">{{ d.name }}</h3>
+        <p><span class="tag">{{ d.category }}</span> {{ d.uploaded_at|day }} · {{ d.size|size }}</p>
+        {% if d.description %}<p class="doc-description">{{ d.description }}</p>{% endif %}
+      </div>
+      <div class="doc-actions">
+        <a class="btn small primary" href="{{ url_for('preview', doc_id=d.id, back=url_for('dashboard')) }}">View</a>
+        <a class="btn small" href="{{ url_for('download', doc_id=d.id) }}">Download</a>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty home-empty">
+    <div><strong>No documents yet</strong><p>Upload a document to start building your private vault.</p></div>
+    <button class="btn primary" type="button" data-upload>Add your first document</button>
+  </div>
+  {% endif %}
+</section>
+
+<section aria-labelledby="recent-activity-title">
+  <div class="section-title"><h2 id="recent-activity-title">Recent activity</h2><a href="{{ url_for('activity') }}">View all</a></div>
+  {% if activity %}
+  <ul class="activity-list" aria-label="Recent account activity">
+    {% for entry in activity %}
+    <li>
+      <span class="activity-marker">{{ activity_icon(entry.event_type) }}</span>
+      <div class="activity-entry">
+        <strong>{{ activity_label(entry.event_type) }}</strong>
+        <small>{{ entry.created_at|day('%d %b %Y, %I:%M %p') }}</small>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="empty activity-empty"><p>No account activity recorded yet.</p></div>
+  {% endif %}
+</section>
 {% endblock %}

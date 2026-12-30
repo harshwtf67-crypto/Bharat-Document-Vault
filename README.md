@@ -1,48 +1,63 @@
-# DigiLocker (BDV)
+# Bharat Document Vault
 
-A personal document locker that runs on your own laptop. Independent project: not DigiLocker and not a government service.
+A personal document-management application. It is an independent project and is not a government service.
 
-## Windows setup
-1. Install Python 3.10 or newer from python.org and tick **Add Python to PATH**.
-2. Extract the ZIP, open the `bharat_document_vault` folder, type `cmd` in the address bar and press Enter.
-3. Run once:
+## Run locally on Windows
 
-       py -m venv venv
-       venv\Scripts\pip install -r requirements.txt
+From the `Bharat_Document_Vault` folder:
 
-4. Start the server:
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe app.py
+```
 
-       venv\Scripts\python app.py
+Open <http://127.0.0.1:5000>, create an account, and sign in. There is no default or demo account. The local SQLite database and uploaded files remain in `database/` and `uploads/`; back up both folders and do not share them. The database is never reset during application startup.
 
-5. Open http://127.0.0.1:5000. The **demo / demo123** account is created only when a new database is first initialized; if you already have accounts, use your existing username and password.
+The local launcher `START_BHARAT_DOCUMENT_VAULT.bat` can also install requirements and start the app. It uses the `venv/` folder.
 
-Stop with `Ctrl + C`. Next time, only step 4 is needed.
+## Vercel persistent storage
 
-## Open on your phone
-- Connect the phone and laptop to the same Wi-Fi.
-- Use the "Phone:" address printed when the server starts, or the IPv4 address under the laptop's Wi-Fi adapter in `ipconfig`. Do not use `127.0.0.1` on the phone.
-- On a trusted home Wi-Fi, set the Windows network profile to **Private** and allow Python through Windows Firewall on **Private networks** if prompted. Avoid enabling access on public Wi-Fi.
+Vercel functions do not provide durable local disk. For production, the app uses Supabase PostgreSQL for account/document metadata and a **private** Supabase Storage bucket for documents and profile images. No upload is placed on a public URL. Create/configure Supabase before deploying:
 
-## First steps
-After creating a new account, you are signed in and taken to the dashboard automatically.
+1. Create a Supabase project.
+2. In **Database → Connect**, choose the **Shared Pooler, Transaction mode** connection string (port `6543`) and set it as `DATABASE_URL`. The app uses SSL and disables prepared statements for compatibility with transaction pooling.
+3. In **Storage**, create a bucket and set it to **private**. Set its name as `SUPABASE_STORAGE_BUCKET`. The app checks that the bucket is private during initialization.
+4. Copy the project URL to `SUPABASE_URL`. Copy the server-side `service_role` secret key to `SUPABASE_SERVICE_ROLE_KEY`. Keep this key only in Vercel environment settings; never use it in browser code or commit it.
+5. In Vercel, add these environment variables for the **Production** environment:
 
-1. Open **Profile** and set your photo, name, date of birth and gender. The **Activity** page shows account creation, sign-ins, profile updates, and document uploads, previews, downloads, and deletions.
-2. Use **Add Documents** to upload files (10 MB each).
-3. Tap **Preview**, then the round photo at the top right.
+   - `SECRET_KEY` — stable random value, at least 32 characters. Generate one locally with `py -c "import secrets; print(secrets.token_urlsafe(48))"`.
+   - `DATABASE_URL` — Supabase PostgreSQL transaction-pooler connection string.
+   - `SUPABASE_URL` — Supabase project URL.
+   - `SUPABASE_SERVICE_ROLE_KEY` — server-side secret key.
+   - `SUPABASE_STORAGE_BUCKET` — name of the private bucket.
+   - `BDV_SINGLE_USER_USERNAME` — the one permitted production login username.
+   - `BDV_SINGLE_USER_FULL_NAME` — initial profile name.
+   - `BDV_SINGLE_USER_PASSWORD` — initial password, at least 6 characters.
 
-## Reset password
-There is no password recovery flow. While signed in, change your password in **Settings**. If locked out, stop the server and run:
+   Vercel normally sets `VERCEL=1` automatically. If that system variable is unavailable, also set `BDV_SINGLE_USER_MODE=1`.
 
-    venv\Scripts\python -c "import app,sqlite3;from werkzeug.security import generate_password_hash as h;c=sqlite3.connect(app.config.DATABASE);c.execute('UPDATE users SET password_hash=? WHERE id=1',(h('demo123'),));c.commit()"
+The PostgreSQL schema is created safely on first request. The configured account is inserted only when the database has no users; existing accounts and documents are not deleted or overwritten. If the configured account conflicts with existing production data, the app shows a setup error rather than replacing that data. Registration and username changes are disabled for the single production account; document upload, search, preview, download, delete, profile editing, and password changes remain available.
 
-This sets the password for database user ID 1 to `demo123`; the username is unchanged.
-After resetting, sign in with the username belonging to database user ID 1; it may not be `demo`.
+The existing local SQLite database and files are not automatically copied to Supabase. They remain untouched. Plan a separate, explicit migration if those documents should be copied to cloud storage.
 
-## Notes
-- Data lives in `database/` and `uploads/`. Back up both. Do not share them.
-- Files are not encrypted on disk and traffic is plain HTTP. Use only on a trusted Wi-Fi. This is not production-secure.
-- Android browsers can't show PDFs inside a page: tap **Open PDF full screen**.
+## Deploy
 
+If this Git repository is connected to Vercel, set its Root Directory to the folder containing `app.py` and `requirements.txt` (the repository root), configure the production environment variables above, then push the project changes from that repository root:
 
-## Quick local test
-Double-click `START_BHARAT_DOCUMENT_VAULT.bat`. It creates a virtual environment, installs dependencies, and opens the app at http://127.0.0.1:5000. Account creation and sign-in do not use SMS codes. The app is reachable from devices on the same trusted Wi-Fi; do not use public Wi-Fi or expose it to the internet.
+```powershell
+git status
+git add app.py config.py requirements.txt README.md templates static tests
+git commit -m "Add persistent document storage and functional dashboard"
+git push origin main
+```
+
+Vercel can then build from the `Bharat_Document_Vault` project directory. To deploy with the Vercel CLI instead, sign in and link the existing Vercel project, then run `vercel --prod`. Do not deploy until the Supabase variables are configured. After deployment, check `https://<your-deployment>/healthz`; it returns ready only after the database and private bucket are initialized.
+
+## Security notes
+
+- Passwords are stored as Werkzeug password hashes; production credentials are supplied through environment variables.
+- All state-changing forms require CSRF tokens. Session cookies are HTTP-only and secure on Vercel.
+- Document, preview, avatar, and download routes require authentication and verify document ownership.
+- Uploads are limited to 10 MB and checked for allowed extensions and matching file signatures on the server.
+- Keep the Supabase service-role key and `SECRET_KEY` private. Do not put either in source code or client-side variables.

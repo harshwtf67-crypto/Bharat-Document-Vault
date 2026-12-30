@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block title %}Error {{ code }} · Bharat Document Vault{% endblock %}
 {% block body_class %}auth{% endblock %}
 {% block shell %}
 <main class="auth-card"><h1>Error {{ code }}</h1><p>{{ message }}</p><a class="btn primary wide" href="{{ url_for('login') }}">Go back</a></main>

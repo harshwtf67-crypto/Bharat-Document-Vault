@@ -1,16 +1,16 @@
 {% extends "base.html" %}
-{% block title %}Create account · DigiLocker{% endblock %}
+{% block title %}Create account · Bharat Document Vault{% endblock %}
 {% block body_class %}auth{% endblock %}
 {% block shell %}
 <main class="auth-layout">
   <section class="auth-visual">
-    <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="DigiLocker">
+    <img src="{{ url_for('static', filename='images/brand.svg') }}" alt="Bharat Document Vault">
     <h1>Create your account</h1>
     <p>Keep your documents organized in your personal document wallet.</p>
   </section>
   <section class="auth-card">
     <h1>Registration</h1>
-    <p class="muted">Create a personal account</p>
+    <p class="muted">Create a personal Bharat Document Vault account</p>
     {% include "_flash.html" %}
     <form method="post" action="{{ url_for('register') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

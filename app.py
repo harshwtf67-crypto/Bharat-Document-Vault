@@ -1,20 +1,26 @@
-"""DigiLocker: a local, personal document locker (not a government service)."""
+"""Bharat Document Vault: a personal document manager, not a government service."""
 import io
 import os
 import secrets
 import socket
 import sqlite3
+import threading
 import uuid
 import zipfile
 from datetime import datetime
-from functools import wraps
+from functools import lru_cache, wraps
 from urllib.parse import urlsplit
 
 from flask import (Flask, abort, flash, g, jsonify, redirect, render_template,
                    request, send_file, session, url_for)
 from markupsafe import Markup
+import httpx
+import psycopg
+from psycopg_pool import ConnectionPool, PoolTimeout
+from storage3.exceptions import StorageException
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
+from supabase import create_client
 
 import config
 
@@ -35,8 +41,8 @@ CREATE TABLE IF NOT EXISTS users(
   full_name TEXT, email TEXT, mobile TEXT, dob TEXT, gender TEXT, address TEXT, avatar TEXT);
 CREATE TABLE IF NOT EXISTS documents(
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), name TEXT NOT NULL,
-  stored TEXT NOT NULL, ext TEXT NOT NULL, category TEXT NOT NULL, size INTEGER NOT NULL,
-  uploaded_at TEXT NOT NULL);
+  description TEXT NOT NULL DEFAULT '', stored TEXT NOT NULL, ext TEXT NOT NULL,
+  category TEXT NOT NULL, size INTEGER NOT NULL, uploaded_at TEXT NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS users_mobile_unique
   ON users(mobile) WHERE mobile IS NOT NULL AND mobile != '';
 CREATE TABLE IF NOT EXISTS activity_logs(
@@ -45,12 +51,119 @@ CREATE TABLE IF NOT EXISTS activity_logs(
 CREATE INDEX IF NOT EXISTS activity_logs_user_created
   ON activity_logs(user_id,created_at DESC,id DESC);
 """
+POSTGRES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS users(
+  id BIGSERIAL PRIMARY KEY, username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL,
+  full_name TEXT, email TEXT, mobile TEXT, dob TEXT, gender TEXT, address TEXT, avatar TEXT);
+CREATE TABLE IF NOT EXISTS documents(
+  id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id), name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '', stored TEXT NOT NULL, ext TEXT NOT NULL,
+  category TEXT NOT NULL, size BIGINT NOT NULL, uploaded_at TEXT NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS users_mobile_unique
+  ON users(mobile) WHERE mobile IS NOT NULL AND mobile != '';
+CREATE TABLE IF NOT EXISTS activity_logs(
+  id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id),
+  event_type TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS activity_logs_user_created
+  ON activity_logs(user_id,created_at DESC,id DESC);
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
+"""
+
+
+class HybridRow(dict):
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return tuple(self.values())[key]
+        return super().__getitem__(key)
+
+
+def postgres_row(cursor):
+    columns = [column.name for column in cursor.description]
+    return lambda values: HybridRow(zip(columns, values))
+
+
+class DatabaseConnection:
+    def __init__(self, connection, postgres=False, release=None):
+        self.connection = connection
+        self.postgres = postgres
+        self.release = release
+
+    def execute(self, statement, params=()):
+        if self.postgres:
+            statement = statement.replace("?", "%s")
+        return self.connection.execute(statement, params)
+
+    def executescript(self, script):
+        if self.postgres:
+            for statement in script.split(";"):
+                if statement.strip():
+                    self.execute(statement)
+            return None
+        return self.connection.executescript(script)
+
+    def close(self, close=False):
+        if self.release:
+            if close and not self.connection.closed:
+                self.connection.close()
+            self.release(self.connection)
+        else:
+            self.connection.close()
+
+    def __getattr__(self, name):
+        return getattr(self.connection, name)
+
+
+class SingleUserAccountConflict(RuntimeError):
+    pass
+
+
+class StorageUnavailable(RuntimeError):
+    pass
+
+
+class StorageConfigurationError(RuntimeError):
+    pass
+
+
+_storage_init_lock = threading.Lock()
+_postgres_pool = None
+
+
+def postgres_pool():
+    global _postgres_pool
+    if _postgres_pool is None:
+        _postgres_pool = ConnectionPool(
+            conninfo=config.DATABASE_URL,
+            min_size=0,
+            max_size=1,
+            timeout=10,
+            kwargs={
+                "sslmode": "require",
+                "prepare_threshold": None,
+                "connect_timeout": 10,
+            },
+            open=False,
+        )
+    if _postgres_pool.closed:
+        _postgres_pool.open(wait=True, timeout=10)
+    return _postgres_pool
+
+
+def connect_database():
+    if config.DATABASE_URL:
+        pool = postgres_pool()
+        connection = pool.getconn(timeout=10)
+        connection.row_factory = postgres_row
+        return DatabaseConnection(connection, postgres=True, release=pool.putconn)
+    os.makedirs(os.path.dirname(config.DATABASE), exist_ok=True)
+    connection = sqlite3.connect(config.DATABASE)
+    connection.row_factory = sqlite3.Row
+    return DatabaseConnection(connection)
 
 
 def db():
     if "db" not in g:
-        g.db = sqlite3.connect(config.DATABASE)
-        g.db.row_factory = sqlite3.Row
+        g.db = connect_database()
     return g.db
 
 
@@ -58,7 +171,30 @@ def db():
 def close_db(_error):
     conn = g.pop("db", None)
     if conn:
-        conn.close()
+        conn.close(close=_error is not None)
+
+
+@lru_cache(maxsize=1)
+def supabase_client():
+    return create_client(config.SUPABASE_URL, config.SUPABASE_SERVICE_ROLE_KEY)
+
+
+def uses_supabase_storage():
+    return bool(
+        config.SUPABASE_URL
+        and config.SUPABASE_SERVICE_ROLE_KEY
+        and config.SUPABASE_STORAGE_BUCKET
+    )
+
+
+def safe_stored_name(stored):
+    return (
+        isinstance(stored, str)
+        and stored not in ("", ".", "..")
+        and secure_filename(stored) == stored
+        and "/" not in stored
+        and "\\" not in stored
+    )
 
 
 def record_activity(user_id, event_type):
@@ -69,13 +205,28 @@ def record_activity(user_id, event_type):
 
 
 def init_db():
+    if config.DATABASE_URL:
+        conn = connect_database()
+        try:
+            conn.executescript(POSTGRES_SCHEMA)
+            conn.commit()
+        finally:
+            conn.close()
+        return
+
     os.makedirs(os.path.dirname(config.DATABASE), exist_ok=True)
     os.makedirs(config.UPLOAD_DIR, exist_ok=True)
-    conn = sqlite3.connect(config.DATABASE)
-    conn.executescript(SCHEMA)
-    conn.execute("DROP TABLE IF EXISTS otp_rate_limits")
-    conn.commit()
-    conn.close()
+    conn = connect_database()
+    try:
+        conn.executescript(SCHEMA)
+        document_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(documents)").fetchall()
+        }
+        if "description" not in document_columns:
+            conn.execute("ALTER TABLE documents ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def init_single_user():
@@ -88,30 +239,74 @@ def init_single_user():
             "BDV_SINGLE_USER_PASSWORD (6+ characters) for Vercel."
         )
 
-    conn = sqlite3.connect(config.DATABASE)
+    conn = connect_database()
     try:
-        conn.execute("DELETE FROM activity_logs")
-        conn.execute("DELETE FROM documents")
-        conn.execute("DELETE FROM users")
-        conn.execute(
-            "INSERT INTO users(username,password_hash,full_name) VALUES(?,?,?)",
-            (config.SINGLE_USER_USERNAME,
-             generate_password_hash(config.SINGLE_USER_PASSWORD),
-             config.SINGLE_USER_FULL_NAME),
-        )
-        user_id = conn.execute(
+        user = conn.execute(
             "SELECT id FROM users WHERE username=?", (config.SINGLE_USER_USERNAME,)
-        ).fetchone()[0]
-        conn.execute(
-            "INSERT INTO activity_logs(user_id,event_type,created_at) VALUES(?,?,?)",
-            (user_id, "account_created", datetime.now().isoformat(timespec="seconds")),
+        ).fetchone()
+        if user:
+            return
+        existing = conn.execute("SELECT id FROM users LIMIT 1").fetchone()
+        if existing:
+            raise SingleUserAccountConflict(
+                "The configured single-user username does not match the existing account. "
+                "No existing account or document was changed."
+            )
+        inserted = conn.execute(
+            "INSERT INTO users(username,password_hash,full_name) VALUES(?,?,?) "
+            "ON CONFLICT(username) DO NOTHING",
+            (
+                config.SINGLE_USER_USERNAME,
+                generate_password_hash(config.SINGLE_USER_PASSWORD),
+                config.SINGLE_USER_FULL_NAME,
+            ),
         )
+        if inserted.rowcount:
+            user_id = conn.execute(
+                "SELECT id FROM users WHERE username=?", (config.SINGLE_USER_USERNAME,)
+            ).fetchone()[0]
+            conn.execute(
+                "INSERT INTO activity_logs(user_id,event_type,created_at) VALUES(?,?,?)",
+                (user_id, "account_created", datetime.now().isoformat(timespec="seconds")),
+            )
         conn.commit()
-    except Exception:
+    except (sqlite3.Error, psycopg.Error):
         conn.rollback()
         raise
     finally:
         conn.close()
+
+
+def initialize_production_storage():
+    missing = config.missing_production_config()
+    if missing:
+        return missing, None
+    if app.config.get("BDV_STORAGE_INITIALIZED"):
+        return [], None
+    with _storage_init_lock:
+        if app.config.get("BDV_STORAGE_INITIALIZED"):
+            return [], None
+        try:
+            bucket = supabase_client().storage.get_bucket(config.SUPABASE_STORAGE_BUCKET)
+            if bucket.public:
+                raise StorageConfigurationError(
+                    "The configured Supabase Storage bucket must be private."
+                )
+            init_db()
+            init_single_user()
+        except (
+            psycopg.Error,
+            PoolTimeout,
+            StorageException,
+            httpx.HTTPError,
+            ValueError,
+            SingleUserAccountConflict,
+            StorageConfigurationError,
+        ) as error:
+            app.logger.exception("Persistent storage initialization failed")
+            return [], error
+        app.config["BDV_STORAGE_INITIALIZED"] = True
+    return [], None
 
 
 # ---------- security ----------
@@ -119,6 +314,27 @@ def csrf_token():
     if "csrf" not in session:
         session["csrf"] = secrets.token_hex(24)
     return session["csrf"]
+
+
+@app.before_request
+def ensure_production_storage():
+    if not config.VERCEL_DEPLOYMENT or request.endpoint == "static":
+        return
+    missing, error = initialize_production_storage()
+    if missing or error:
+        return render_template(
+            "setup.html",
+            missing=missing,
+            storage_error=(
+                str(error)
+                if isinstance(error, StorageConfigurationError)
+                else (
+                    "The database or private file store could not be initialized. "
+                    "Check the Vercel function logs and verify the configured services."
+                    if error else None
+                )
+            ),
+        ), 503
 
 
 @app.before_request
@@ -210,12 +426,46 @@ def read_upload(file, allowed):
 
 def save_bytes(data, ext):
     stored = secure_filename(f"{uuid.uuid4().hex}.{ext}")
+    if uses_supabase_storage():
+        try:
+            supabase_client().storage.from_(config.SUPABASE_STORAGE_BUCKET).upload(
+                path=stored,
+                file=data,
+                file_options={"content-type": MIMES[ext], "upsert": "false"},
+            )
+        except (StorageException, httpx.HTTPError) as error:
+            raise StorageUnavailable("Private document storage is unavailable.") from error
+        return stored
+    os.makedirs(config.UPLOAD_DIR, exist_ok=True)
     with open(os.path.join(config.UPLOAD_DIR, stored), "wb") as f:
         f.write(data)
     return stored
 
 
+def read_stored_bytes(stored):
+    if not safe_stored_name(stored):
+        abort(404)
+    if uses_supabase_storage():
+        try:
+            return supabase_client().storage.from_(config.SUPABASE_STORAGE_BUCKET).download(stored)
+        except (StorageException, httpx.HTTPError) as error:
+            raise StorageUnavailable("Private document storage is unavailable.") from error
+    try:
+        with open(os.path.join(config.UPLOAD_DIR, stored), "rb") as f:
+            return f.read()
+    except FileNotFoundError:
+        abort(404)
+
+
 def remove_file(stored):
+    if not safe_stored_name(stored):
+        abort(404)
+    if uses_supabase_storage():
+        try:
+            supabase_client().storage.from_(config.SUPABASE_STORAGE_BUCKET).remove([stored])
+        except (StorageException, httpx.HTTPError) as error:
+            raise StorageUnavailable("Private document storage is unavailable.") from error
+        return
     try:
         os.remove(os.path.join(config.UPLOAD_DIR, stored))
     except FileNotFoundError:
@@ -246,7 +496,11 @@ def day_filter(value, fmt="%d %b %Y"):
         return value or ""
 
 
-app.jinja_env.globals.update(csrf_token=csrf_token, CATEGORIES=config.CATEGORIES)
+app.jinja_env.globals.update(
+    csrf_token=csrf_token,
+    CATEGORIES=config.CATEGORIES,
+    MAX_FILE_BYTES=config.MAX_FILE_BYTES,
+)
 
 
 def lan_ip():
@@ -291,10 +545,15 @@ def login():
 
     if request.method == "POST":
         identifier = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
         mobile_identifier = local_mobile_digits(identifier)
-        user = db().execute("SELECT * FROM users WHERE username=? OR mobile=?",
-                            (identifier, mobile_identifier)).fetchone()
-        if user and check_password_hash(user["password_hash"], request.form.get("password", "")):
+        user = None
+        if len(identifier) <= 200 and len(password) <= 1024:
+            user = db().execute(
+                "SELECT * FROM users WHERE username=? OR mobile=?",
+                (identifier, mobile_identifier),
+            ).fetchone()
+        if user and check_password_hash(user["password_hash"], password):
             target = safe_next(request.args.get("next"))
             record_activity(user["id"], "signed_in")
             db().commit()
@@ -321,8 +580,10 @@ def register():
         email = request.form.get("email", "").strip()
         mobile = request.form.get("mobile", "").strip()
         normalized_mobile = local_mobile_digits(mobile) if mobile else ""
-        if not username or not full_name or len(password) < 6:
-            flash("Enter a name, username and a password of at least 6 characters.", "error")
+        if not username or not full_name or not 6 <= len(password) <= 1024:
+            flash("Enter a name, username and a password between 6 and 1,024 characters.", "error")
+        elif any(len(value) > 200 for value in (username, full_name, email, mobile)):
+            flash("Name, username, email and mobile fields must be 200 characters or fewer.", "error")
         elif password != request.form.get("confirm_password", ""):
             flash("The passwords do not match.", "error")
         elif mobile and not normalized_mobile:
@@ -347,7 +608,7 @@ def register():
                 session["uid"] = user["id"]
                 flash("Account created successfully.", "success")
                 return redirect(url_for("dashboard"))
-            except sqlite3.IntegrityError:
+            except (sqlite3.IntegrityError, psycopg.IntegrityError):
                 db().rollback()
                 if normalized_mobile and db().execute("SELECT 1 FROM users WHERE mobile=?",
                                 (normalized_mobile,)).fetchone():
@@ -380,10 +641,19 @@ def dashboard():
     for row in db().execute("SELECT category,COUNT(*) FROM documents WHERE user_id=? GROUP BY category", (uid,)):
         counts[row[0]] = row[1]
     month = datetime.now().strftime("%Y-%m")
-    stats = db().execute("SELECT COALESCE(SUM(size),0), COALESCE(SUM(uploaded_at LIKE ?),0)"
+    stats = db().execute("SELECT COALESCE(SUM(size),0), "
+                         "COUNT(CASE WHEN uploaded_at LIKE ? THEN 1 END)"
                          " FROM documents WHERE user_id=?", (month + "%", uid)).fetchone()
-    return render_template("dashboard.html", recent=recent, counts=counts, total=sum(counts.values()),
-                           used=stats[0], this_month=stats[1], activity=activity)
+    return render_template(
+        "dashboard.html",
+        recent=recent,
+        counts=counts,
+        total=sum(counts.values()),
+        active_categories=sum(1 for count in counts.values() if count),
+        used=stats[0],
+        this_month=stats[1],
+        activity=activity,
+    )
 
 
 @app.route("/activity")
@@ -407,13 +677,26 @@ def documents(view="all"):
         abort(404)
     q = request.args.get("q", "").strip()
     category = view.title() if view.title() in config.CATEGORIES else request.args.get("category", "")
+    if category not in config.CATEGORIES:
+        category = ""
     sort = request.args.get("sort", "newest")
-    order = {"newest": "uploaded_at DESC, id DESC", "oldest": "uploaded_at, id",
-             "az": "name COLLATE NOCASE", "za": "name COLLATE NOCASE DESC"}.get(sort, "uploaded_at DESC")
+    if sort not in ("newest", "oldest", "az", "za"):
+        sort = "newest"
+    name_order = "LOWER(name)" if config.DATABASE_URL else "name COLLATE NOCASE"
+    order = {
+        "newest": "uploaded_at DESC, id DESC",
+        "oldest": "uploaded_at, id",
+        "az": name_order,
+        "za": name_order + " DESC",
+    }.get(sort, "uploaded_at DESC, id DESC")
     sql, args = "SELECT * FROM documents WHERE user_id=?", [g.user["id"]]
     if q:
-        sql += " AND instr(lower(name), lower(?))"
-        args.append(q)
+        if config.DATABASE_URL:
+            sql += " AND (strpos(lower(name), lower(?)) > 0 OR "
+            sql += "strpos(lower(description), lower(?)) > 0)"
+        else:
+            sql += " AND (instr(lower(name), lower(?)) OR instr(lower(description), lower(?)))"
+        args.extend((q, q))
     if category in config.CATEGORIES:
         sql += " AND category=?"
         args.append(category)
@@ -425,8 +708,6 @@ def documents(view="all"):
 @app.post("/upload")
 @login_required
 def upload():
-    if config.SINGLE_USER_MODE:
-        abort(403, "Uploads are disabled in single-user mode.")
     category = request.form.get("category")
     if category not in config.CATEGORIES:
         return jsonify(error="Choose a category."), 400
@@ -434,15 +715,40 @@ def upload():
     if not file:
         return jsonify(error="No file received."), 400
     try:
-        name, ext, data = read_upload(file, config.ALLOWED)
+        original_name, ext, data = read_upload(file, config.ALLOWED)
     except ValueError as e:
         return jsonify(error=str(e)), 400
-    stored = save_bytes(data, ext)
-    db().execute("INSERT INTO documents(user_id,name,stored,ext,category,size,uploaded_at) VALUES(?,?,?,?,?,?,?)",
-                 (g.user["id"], name, stored, ext, category, len(data),
-                  datetime.now().isoformat(timespec="seconds")))
-    record_activity(g.user["id"], "document_uploaded")
-    db().commit()
+    raw_name = request.form.get("name", "").strip()
+    raw_description = request.form.get("description", "").strip()
+    if len(raw_name) > 180 or len(raw_description) > 1000:
+        return jsonify(error="Document name must be at most 180 characters and description 1,000."), 400
+    name = raw_name or original_name
+    description = raw_description
+    try:
+        stored = save_bytes(data, ext)
+    except StorageUnavailable:
+        app.logger.exception("Could not save uploaded object")
+        return jsonify(error="Private document storage is unavailable. Try again shortly."), 503
+    try:
+        db().execute(
+            "INSERT INTO documents(user_id,name,description,stored,ext,category,size,uploaded_at) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            (
+                g.user["id"], name, description, stored, ext, category, len(data),
+                datetime.now().isoformat(timespec="seconds"),
+            ),
+        )
+        record_activity(g.user["id"], "document_uploaded")
+        db().commit()
+    except (sqlite3.Error, psycopg.Error):
+        db().rollback()
+        try:
+            remove_file(stored)
+        except StorageUnavailable:
+            app.logger.exception("Could not remove an unreferenced uploaded object")
+        app.logger.exception("Could not save uploaded document metadata")
+        return jsonify(error="The file could not be added to your document list."), 503
+    flash(f"{name} uploaded.", "success")
     return jsonify(message=f"{name} uploaded.")
 
 
@@ -452,14 +758,16 @@ def preview(doc_id):
     doc = own_document(doc_id)
     text = None
     if doc["ext"] == "txt":
-        with open(os.path.join(config.UPLOAD_DIR, doc["stored"]), "rb") as f:
-            text = f.read(200_000).decode("utf-8", errors="replace")
+        text = read_stored_bytes(doc["stored"])[:200_000].decode("utf-8", errors="replace")
     record_activity(g.user["id"], "document_viewed")
     db().commit()
     link = request.url_root.rstrip("/") + url_for("preview", doc_id=doc_id)
     if urlsplit(link).hostname in ("localhost", "127.0.0.1"):
         link = link.replace(urlsplit(link).hostname, lan_ip(), 1)
-    return render_template("preview.html", doc=doc, text=text, link=link, qr=qr_svg(link))
+    back = safe_next(request.args.get("back"))
+    return render_template(
+        "preview.html", doc=doc, text=text, link=link, qr=qr_svg(link), back=back
+    )
 
 
 @app.route("/file/<int:doc_id>")
@@ -468,7 +776,12 @@ def view_file(doc_id):
     doc = own_document(doc_id)
     if doc["ext"] not in ("pdf", "jpg", "jpeg", "png"):
         abort(404)
-    resp = send_file(os.path.join(config.UPLOAD_DIR, doc["stored"]), mimetype=MIMES[doc["ext"]])
+    resp = send_file(
+        io.BytesIO(read_stored_bytes(doc["stored"])),
+        mimetype=MIMES[doc["ext"]],
+        download_name=doc["name"],
+        max_age=0,
+    )
     return resp
 
 
@@ -476,8 +789,13 @@ def view_file(doc_id):
 @login_required
 def download(doc_id):
     doc = own_document(doc_id)
-    response = send_file(os.path.join(config.UPLOAD_DIR, doc["stored"]), mimetype=MIMES[doc["ext"]],
-                         as_attachment=True, download_name=doc["name"])
+    response = send_file(
+        io.BytesIO(read_stored_bytes(doc["stored"])),
+        mimetype=MIMES[doc["ext"]],
+        as_attachment=True,
+        download_name=doc["name"],
+        max_age=0,
+    )
     record_activity(g.user["id"], "document_downloaded")
     db().commit()
     return response
@@ -486,13 +804,16 @@ def download(doc_id):
 @app.post("/delete/<int:doc_id>")
 @login_required
 def delete(doc_id):
-    if config.SINGLE_USER_MODE:
-        abort(403, "Document changes are disabled in single-user mode.")
     doc = own_document(doc_id)
+    try:
+        remove_file(doc["stored"])
+    except StorageUnavailable:
+        app.logger.exception("Could not delete the private document object")
+        flash("The document could not be deleted because storage is unavailable.", "error")
+        return redirect(safe_next(request.form.get("back")))
     record_activity(g.user["id"], "document_deleted")
     db().execute("DELETE FROM documents WHERE id=?", (doc_id,))
     db().commit()
-    remove_file(doc["stored"])
     flash(f"{doc['name']} deleted.", "success")
     back = safe_next(request.form.get("back"))
     return redirect(back)
@@ -502,12 +823,25 @@ def delete(doc_id):
 @login_required
 def profile():
     if request.method == "POST":
-        if config.SINGLE_USER_MODE:
-            abort(403, "Profile changes are disabled in single-user mode.")
         f = {k: request.form.get(k, "").strip()[:200]
              for k in ("full_name", "username", "email", "mobile", "dob", "gender", "address")}
+        if config.SINGLE_USER_MODE:
+            f["username"] = g.user["username"]
         if not f["full_name"] or not f["username"]:
             flash("Full name and username are required.", "error")
+            return redirect(url_for("profile"))
+        raw_fields = ("full_name", "username", "email", "mobile", "dob", "gender", "address")
+        if any(len(request.form.get(key, "").strip()) > 200 for key in raw_fields):
+            flash("Profile fields must be 200 characters or fewer.", "error")
+            return redirect(url_for("profile"))
+        if f["dob"]:
+            try:
+                datetime.strptime(f["dob"], "%Y-%m-%d")
+            except ValueError:
+                flash("Enter a valid date of birth.", "error")
+                return redirect(url_for("profile"))
+        if f["gender"] not in ("", "Male", "Female", "Other"):
+            flash("Choose a valid gender option.", "error")
             return redirect(url_for("profile"))
         if f["mobile"]:
             f["mobile"] = local_mobile_digits(f["mobile"])
@@ -520,16 +854,33 @@ def profile():
             if photo and photo.filename:
                 _, ext, data = read_upload(photo, {"jpg", "jpeg", "png"})
                 avatar = new_avatar = save_bytes(data, ext)
-            db().execute("UPDATE users SET full_name=:full_name,username=:username,email=:email,"
-                         "mobile=:mobile,dob=:dob,gender=:gender,address=:address,avatar=:avatar WHERE id=:id",
-                         {**f, "avatar": avatar, "id": g.user["id"]})
+            db().execute(
+                "UPDATE users SET full_name=?,username=?,email=?,mobile=?,dob=?,gender=?,"
+                "address=?,avatar=? WHERE id=?",
+                (
+                    f["full_name"], f["username"], f["email"], f["mobile"], f["dob"],
+                    f["gender"], f["address"], avatar, g.user["id"],
+                ),
+            )
             record_activity(g.user["id"], "profile_updated")
             db().commit()
+        except StorageUnavailable:
+            db().rollback()
+            if new_avatar:
+                try:
+                    remove_file(new_avatar)
+                except StorageUnavailable:
+                    app.logger.exception("Could not remove unreferenced profile image")
+            app.logger.exception("Could not store profile image")
+            flash("Profile storage is unavailable. Try again shortly.", "error")
         except ValueError as e:
             flash(str(e), "error")
-        except sqlite3.IntegrityError:
+        except (sqlite3.IntegrityError, psycopg.IntegrityError):
             if new_avatar:
-                remove_file(new_avatar)
+                try:
+                    remove_file(new_avatar)
+                except StorageUnavailable:
+                    app.logger.exception("Could not remove unreferenced profile image")
             if db().execute("SELECT 1 FROM users WHERE mobile=? AND id!=?",
                             (f["mobile"], g.user["id"])).fetchone():
                 flash("That mobile number is already registered.", "error")
@@ -537,7 +888,12 @@ def profile():
                 flash("That username is already taken.", "error")
         else:
             if new_avatar and g.user["avatar"]:
-                remove_file(g.user["avatar"])
+                try:
+                    remove_file(g.user["avatar"])
+                except StorageUnavailable:
+                    app.logger.exception("Could not remove old profile image")
+                    flash("Profile saved, but the previous profile image could not be removed.", "error")
+                    return redirect(url_for("profile"))
             flash("Profile saved.", "success")
         return redirect(url_for("profile"))
     return render_template("profile.html")
@@ -548,20 +904,25 @@ def profile():
 def avatar():
     if not g.user["avatar"]:
         return send_file(os.path.join(app.static_folder, "images", "avatar.svg"))
-    return send_file(os.path.join(config.UPLOAD_DIR, g.user["avatar"]))
+    ext = g.user["avatar"].rsplit(".", 1)[-1].lower()
+    if ext not in ("jpg", "jpeg", "png"):
+        abort(404)
+    return send_file(
+        io.BytesIO(read_stored_bytes(g.user["avatar"])),
+        mimetype=MIMES[ext],
+        max_age=0,
+    )
 
 
 @app.route("/settings", methods=["GET", "POST"])
 @login_required
 def settings():
     if request.method == "POST":
-        if config.SINGLE_USER_MODE:
-            abort(403, "Password changes are disabled in single-user mode.")
         current, new = request.form.get("current", ""), request.form.get("new", "")
-        if not check_password_hash(g.user["password_hash"], current):
+        if len(current) > 1024 or not check_password_hash(g.user["password_hash"], current):
             flash("Current password is incorrect.", "error")
-        elif len(new) < 6 or new != request.form.get("confirm"):
-            flash("New password needs 6+ characters and both entries must match.", "error")
+        elif not 6 <= len(new) <= 1024 or new != request.form.get("confirm"):
+            flash("New password must be 6 to 1,024 characters and both entries must match.", "error")
         else:
             db().execute("UPDATE users SET password_hash=? WHERE id=?",
                          (generate_password_hash(new), g.user["id"]))
@@ -571,19 +932,37 @@ def settings():
     return render_template("settings.html")
 
 
+@app.get("/healthz")
+def healthz():
+    return jsonify(ready=True)
+
+
+@app.errorhandler(StorageUnavailable)
+def storage_unavailable(error):
+    message = str(error)
+    if request.endpoint == "upload":
+        return jsonify(error=message), 503
+    return render_template("error.html", code=503, message=message), 503
+
+
 @app.errorhandler(400)
 @app.errorhandler(403)
 @app.errorhandler(404)
 @app.errorhandler(413)
+@app.errorhandler(503)
 def error_page(e):
-    message = "The upload is larger than 10 MB." if e.code == 413 else e.description
+    message = (
+        "The upload is larger than 10 MB."
+        if e.code == 413 else e.description
+    )
     if request.path == "/upload":
         return jsonify(error=message), e.code
     return render_template("error.html", code=e.code, message=message), e.code
 
 
-init_db()
-init_single_user()
+app.config["BDV_STORAGE_INITIALIZED"] = False
+if not config.VERCEL_DEPLOYMENT:
+    init_db()
 app.jinja_env.globals["SINGLE_USER_MODE"] = config.SINGLE_USER_MODE
 
 if __name__ == "__main__":

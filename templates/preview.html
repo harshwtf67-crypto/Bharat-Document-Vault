@@ -1,24 +1,24 @@
 {% extends "base.html" %}
-{% block title %}{{ doc.name }} · BDV{% endblock %}
+{% block title %}{{ doc.name }} · Bharat Document Vault{% endblock %}
 {% block body_class %}viewer{% endblock %}
 {% macro badge() %}
 <div class="powered">
-  <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="">
-  <span><small>Powered by</small>DigiLocker</span>
+  <img src="{{ url_for('static', filename='images/brand.svg') }}" alt="Bharat Document Vault">
+  <span><small>Stored in</small>Bharat Document Vault</span>
 </div>
 {% endmacro %}
 {% block shell %}
 <main class="viewer-wrap">
   <header class="viewer-top">
-    <a class="back" href="{{ url_for('documents') }}" aria-label="Back">←</a>
+    <a class="back" href="{{ back }}" aria-label="Back to previous section">←</a>
     <button class="avatar-btn ring" data-open="profile-card" aria-label="View your profile card"><img src="{{ url_for('avatar') }}" alt=""></button>
   </header>
   {% include "_flash.html" %}
 
   <article class="id-card">
     <div class="card-brand">
-      <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="BDV">
-      <div><b>DigiLocker</b><small>Personal digital copy</small></div>
+      <img src="{{ url_for('static', filename='images/brand.svg') }}" alt="Bharat Document Vault">
+      <div><b>Bharat Document Vault</b><small>Personal digital copy</small></div>
       <span class="stripe"></span>
     </div>
 
@@ -48,6 +48,7 @@
     <dl class="details">
       <dt>Document</dt><dd>{{ doc.name }}</dd>
       <dt>Category</dt><dd>{{ doc.category }}</dd>
+      {% if doc.description %}<dt>Description</dt><dd>{{ doc.description }}</dd>{% endif %}
       <dt>Uploaded</dt><dd>{{ doc.uploaded_at|day }} · {{ doc.size|size }}</dd>
       {% if g.user.address %}<dt>Address</dt><dd>{{ g.user.address }}</dd>{% endif %}
     </dl>
@@ -60,7 +61,7 @@
     <p class="disclaimer">Self-uploaded copy. Not a government-issued or verified ID.</p>
   </article>
 
-  <aside class="know"><b>Did you know?</b><p>Your files are stored on your own laptop and open only after you sign in to DigiLocker.</p></aside>
+  <aside class="know"><b>Private by design</b><p>Your files are served through authenticated routes and open only after you sign in.</p></aside>
 </main>
 
 <nav class="bottombar">
@@ -81,7 +82,7 @@
     </p>
     <div class="aadhaar-mini-powered">
       <small>Powered by</small>
-      <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="DigiLocker">
+      <img src="{{ url_for('static', filename='images/brand.svg') }}" alt="Bharat Document Vault">
     </div>
   </article>
 </dialog>

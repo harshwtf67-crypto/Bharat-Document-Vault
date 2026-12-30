@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Persistent storage setup · Bharat Document Vault</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="auth">
+  <main class="auth-card">
+    <h1>Persistent storage setup required</h1>
+    <p class="muted">
+      The app is running, but Vercel needs a persistent database and private file
+      storage before sign-in or document actions can be enabled.
+    </p>
+    {% if missing %}
+    <h2>Missing or invalid production settings</h2>
+    <ul>{% for name in missing %}<li><code>{{ name }}</code></li>{% endfor %}</ul>
+    {% else %}
+    <p class="flash error">{{ storage_error }}</p>
+    {% endif %}
+    <p>Set the required values in the Vercel project’s Production environment, then redeploy.</p>
+  </main>
+</body>
+</html>
